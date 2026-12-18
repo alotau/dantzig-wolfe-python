@@ -2,15 +2,16 @@
 
 [Full report](https://htmlpreview.github.io/?https://github.com/alotau/dantzig-wolfe-python/blob/python-coverage-comment-action-data/htmlcov/index.html)
 
-| Name                         |    Stmts |     Miss |   Cover |   Missing |
-|----------------------------- | -------: | -------: | ------: | --------: |
-| src/dwsolver/\_\_init\_\_.py |        4 |        0 |    100% |           |
-| src/dwsolver/cli.py          |        8 |        0 |    100% |           |
-| src/dwsolver/lp\_parser.py   |      282 |        4 |     99% |217, 224, 265, 272 |
-| src/dwsolver/models.py       |      170 |        0 |    100% |           |
-| src/dwsolver/solver.py       |      220 |       10 |     95% |165-168, 239, 346, 367, 438, 455, 484, 500 |
-| src/dwsolver/subproblem.py   |       51 |        0 |    100% |           |
-| **TOTAL**                    |  **735** |   **14** | **98%** |           |
+| Name                          |    Stmts |     Miss |   Cover |   Missing |
+|------------------------------ | -------: | -------: | ------: | --------: |
+| src/dwsolver/\_\_init\_\_.py  |        5 |        0 |    100% |           |
+| src/dwsolver/cli.py           |       16 |        0 |    100% |           |
+| src/dwsolver/decomposition.py |      280 |        8 |     97% |133, 218, 261, 312, 346, 371, 408, 426 |
+| src/dwsolver/lp\_parser.py    |      377 |        4 |     99% |204, 410, 490, 518 |
+| src/dwsolver/models.py        |      196 |        0 |    100% |           |
+| src/dwsolver/solver.py        |      226 |        7 |     97% |167-170, 372, 443, 490, 506 |
+| src/dwsolver/subproblem.py    |       55 |        0 |    100% |           |
+| **TOTAL**                     | **1155** |   **19** | **98%** |           |
 
 
 ## Setup coverage badge
