@@ -58,6 +58,60 @@ def test_parse_standard_lp_text_red_phase() -> None:
     assert len(standard_lp.constraints) == 3
 
 
+def test_literal_objective_constants_are_preserved() -> None:
+    master = parse_master("Minimize\n obj: 2 x + 7 - 1.5\nSubject To\n c: x >= 0\nEnd\n")
+    standard = parse_standard_lp_text(
+        "Minimize\n obj: x - 3\nSubject To\n c: x >= 0\nBounds\n x >= 0\nEnd\n"
+    )
+
+    assert master.obj_constant == pytest.approx(5.5)
+    assert standard.objective_constant == pytest.approx(-3.0)
+
+
+def test_unnamed_constraint_is_rejected() -> None:
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        parse_master("Minimize\n obj: x\nSubject To\n x <= 2\nEnd\n")
+
+
+@pytest.mark.parametrize("operator", ["<", ">"])
+def test_unsupported_constraint_operator_is_rejected(operator: str) -> None:
+    with pytest.raises(DWSolverInputError, match="expected exactly one"):
+        parse_master(f"Minimize\n obj: x\nSubject To\n c: x {operator} 2\nEnd\n")
+
+
+def test_unconsumed_constraint_token_is_rejected() -> None:
+    with pytest.raises(DWSolverInputError, match="unconsumed token"):
+        parse_master("Minimize\n obj: x\nSubject To\n c: x * 2 <= 4\nEnd\n")
+
+
+def test_reversed_and_fixed_constraints_are_normalized() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x\nSubject To\n lower: 2 <= x\n fixed: x = 2\nBounds\n x >= 0\nEnd\n"
+    )
+
+    assert parsed.constraint_senses == [">=", "="]
+    assert parsed.constraint_rhs == [2.0, 2.0]
+    assert parsed.constraint_coefficients == [{"x": 1.0}, {"x": 1.0}]
+
+
+def test_bounds_are_accumulated_and_fixed() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x + y\nSubject To\n c: x + y <= 10\nBounds\n"
+        " x >= 1\n 2 <= x\n x <= 4\n y = 2\nEnd\n"
+    )
+
+    assert parsed.bounds == {"x": (2.0, 4.0), "y": (2.0, 2.0)}
+
+
+@pytest.mark.parametrize("domain", ["Binaries", "Bin"])
+def test_binary_domain_headers_are_recognized(domain: str) -> None:
+    parsed = parse_standard_lp_text(
+        f"Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n x >= 0\n{domain}\n x\nEnd\n"
+    )
+
+    assert parsed.has_integer_domains
+
+
 # ---------------------------------------------------------------------------
 # Minimal synthetic LP text for fast unit tests
 # ---------------------------------------------------------------------------
@@ -465,6 +519,22 @@ class TestErrorPaths:
         sub = parse_subproblem(sub_lp, "block_0")
         with pytest.raises(DWSolverInputError, match="phantom_var"):
             assemble_problem(master, [sub])
+
+    def test_bound_validation_failure_is_wrapped_as_input_error(self) -> None:
+        master = parse_master(_SIMPLE_MASTER_LP)
+        invalid_sub = SubproblemLP(
+            block_id="block_0",
+            variable_names=["x1", "x2", "y1", "y2"],
+            bounds=[(2.0, 1.0)] * 4,
+            objective={},
+            constraints_matrix=[],
+            constraints_rhs=[],
+            constraints_senses=[],
+            constraints_names=[],
+        )
+
+        with pytest.raises(DWSolverInputError, match="schema validation"):
+            assemble_problem(master, [invalid_sub])
 
     # --- load_problem_from_lp errors ---
 

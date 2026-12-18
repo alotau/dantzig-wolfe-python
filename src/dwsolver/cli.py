@@ -49,6 +49,17 @@ def _detect_format(files: tuple[str, ...], fmt: str | None) -> str:
     )
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    """Return whether two paths refer to the same output location."""
+    try:
+        return left.samefile(right)
+    except (OSError, RuntimeError):
+        try:
+            return left.resolve() == right.resolve()
+        except (OSError, RuntimeError):
+            return left.absolute() == right.absolute()
+
+
 @click.command()
 @click.argument("files", nargs=-1, required=True)
 @click.option(
@@ -117,6 +128,18 @@ def main(
             raise DWSolverInputError(
                 "--decomposition-report requires a single standard LP input file"
             )
+
+        first = Path(files[0])
+        out_path = first.parent / f"{first.stem}.solution.json" if output is None else Path(output)
+        report_path = (
+            out_path.with_name(f"{first.stem}.decomposition.json") if decomposition_report else None
+        )
+        if report_path is not None and _same_path(out_path, report_path):
+            raise DWSolverInputError(
+                "--output and --decomposition-report must use different paths "
+                f"(both resolve to {out_path})"
+            )
+
         if detected == "json":
             if len(files) != 1:
                 raise DWSolverInputError(
@@ -140,12 +163,9 @@ def main(
         verbose_stream=sys.stderr if verbose else None,
     )
 
-    first = Path(files[0])
-    out_path = str(first.parent / f"{first.stem}.solution.json") if output is None else output
     try:
-        Path(out_path).write_text(json.dumps(result.model_dump(), indent=2), encoding="utf-8")
-        if decomposition_report and conversion_result is not None:
-            report_path = Path(out_path).with_name(f"{Path(files[0]).stem}.decomposition.json")
+        out_path.write_text(json.dumps(result.model_dump(), indent=2), encoding="utf-8")
+        if report_path is not None and conversion_result is not None:
             report_payload = conversion_result.report.model_dump()
             report_payload["variable_blocks"] = conversion_result.mapping.variable_blocks
             report_payload["constraint_locations"] = conversion_result.mapping.constraint_locations

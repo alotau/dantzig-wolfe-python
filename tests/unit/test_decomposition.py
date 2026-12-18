@@ -305,6 +305,88 @@ End
     assert solved.objective == pytest.approx(5.0)
 
 
+def test_master_bound_tightening_normalizes_greater_equal_row_direction() -> None:
+    text = """\
+Maximize
+ obj: x
+Subject To
+ x_lower: x >= 0
+ y_lower: y >= 0
+ global_upper: - x - y >= -5
+Bounds
+ x >= 0
+ y >= 0
+End
+"""
+    result = convert_standard_lp_text(text, max_blocks=2)
+
+    assert all(block.bounds[0].upper == pytest.approx(5.0) for block in result.problem.blocks)
+    assert solve(result.problem, workers=1).objective == pytest.approx(5.0)
+
+
+def test_master_bound_tightening_handles_free_target_without_nan() -> None:
+    text = """\
+Maximize
+ obj: x
+Subject To
+ x_lower: - x <= 10
+ y_lower: y >= 0
+ global_upper: x + y <= 5
+Bounds
+ x free
+ y >= 0
+End
+"""
+    result = convert_standard_lp_text(text, max_blocks=2)
+    x_block = next(block for block in result.problem.blocks if block.variable_names == ["x"])
+
+    assert x_block.bounds[0].lower == float("-inf")
+    assert x_block.bounds[0].upper == pytest.approx(5.0)
+    assert solve(result.problem, workers=1).objective == pytest.approx(5.0)
+
+
+def test_master_bound_tightening_skips_unbounded_residuals() -> None:
+    text = """\
+Minimize
+ obj: 0 x + 0 y
+Subject To
+ x_lower: - x <= 10
+ y_lower: - y <= 10
+ global_upper: x + y <= 5
+Bounds
+ x free
+ y free
+End
+"""
+    result = convert_standard_lp_text(text, max_blocks=2)
+
+    for block in result.problem.blocks:
+        assert block.bounds[0].lower == float("-inf")
+        assert block.bounds[0].upper is None
+
+
+def test_round_trip_preserves_nonzero_coefficients_below_conversion_tolerance() -> None:
+    text = """\
+Minimize
+ obj: x + y
+Subject To
+ x_lower: x >= 0
+ y_lower: y >= 0
+ global: x + 0.0000000000001 y <= 5
+Bounds
+ x >= 0
+ y >= 0
+End
+"""
+    result = convert_standard_lp_text(text, max_blocks=2)
+
+    linking_values = [
+        value for block in result.problem.blocks for value in block.linking_columns.values
+    ]
+    assert 1e-13 in linking_values
+    assert result.mapping.constraint_locations["global"] == "master"
+
+
 def test_infeasible_conversion_preserves_status() -> None:
     result = convert_standard_lp_text((_FIXTURES / "infeasible.lp").read_text(), max_blocks=1)
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from math import sqrt
+from math import isfinite, sqrt
 from pathlib import Path
 from typing import Literal
 
@@ -188,21 +188,37 @@ def _tighten_bounds_from_master(
 
     for name in master_names:
         sense, rhs, row = rows_by_name[name]
-        if sense not in {"<=", "="} or any(coefficient < 0.0 for coefficient in row.values()):
+        direction = -1.0 if sense == ">=" else 1.0
+        normalized_row = {
+            variable: direction * coefficient for variable, coefficient in row.items()
+        }
+        if any(coefficient < -CONVERSION_ZERO_TOLERANCE for coefficient in normalized_row.values()):
             continue
 
-        minimum_rhs = sum(
-            coefficient * standard.bounds[variable][0]
-            for variable, coefficient in row.items()
-            if coefficient > 0.0
-        )
-        if rhs < minimum_rhs - CONVERSION_TOLERANCE:
-            continue
-
-        for variable, coefficient in row.items():
-            if coefficient <= 0.0:
+        normalized_rhs = direction * rhs
+        for variable, coefficient in normalized_row.items():
+            if coefficient <= CONVERSION_ZERO_TOLERANCE:
                 continue
-            implied_upper = (rhs - minimum_rhs + coefficient * bounds[variable][0]) / coefficient
+
+            residual_minimum = 0.0
+            for other, other_coefficient in normalized_row.items():
+                if other == variable or other_coefficient <= CONVERSION_ZERO_TOLERANCE:
+                    continue
+                other_lower = bounds[other][0]
+                if not isfinite(other_lower):
+                    residual_minimum = float("-inf")
+                    break
+                residual_minimum += other_coefficient * other_lower
+
+            if not isfinite(residual_minimum):
+                continue
+
+            implied_upper = (normalized_rhs - residual_minimum) / coefficient
+            if not isfinite(implied_upper):
+                continue
+            variable_lower = bounds[variable][0]
+            if isfinite(variable_lower) and implied_upper < variable_lower - CONVERSION_TOLERANCE:
+                continue
             current_upper = bounds[variable][1]
             if current_upper is None or implied_upper < current_upper:
                 bounds[variable] = (bounds[variable][0], implied_upper)
@@ -287,10 +303,11 @@ def _validate_round_trip(
                     coefficient = block.linking_columns.values[k]
                     reconstructed_row[variable] = reconstructed_row.get(variable, 0.0) + coefficient
         original_row = standard.constraint_coefficients[original_idx]
-        if set(reconstructed_row) != {
-            variable
-            for variable, coefficient in original_row.items()
-            if abs(coefficient) > CONVERSION_ZERO_TOLERANCE
+        reconstructed_nonzero = {
+            variable for variable, coefficient in reconstructed_row.items() if coefficient != 0.0
+        }
+        if reconstructed_nonzero != {
+            variable for variable, coefficient in original_row.items() if coefficient != 0.0
         }:
             raise DWSolverInputError(
                 f"Standard LP conversion changed coefficients for constraint {name!r}"
