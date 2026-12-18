@@ -50,6 +50,16 @@ _WINDOWS_PATH = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s,'\"}\]]
 _REDACTED_PATH = "[REDACTED_PATH]"
 
 
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        return left.samefile(right)
+    except (OSError, RuntimeError):
+        try:
+            return left.resolve() == right.resolve()
+        except (OSError, RuntimeError):
+            return left.absolute() == right.absolute()
+
+
 def fingerprint_model(path: str | os.PathLike[str]) -> str:
     """Return the lowercase SHA-256 digest of a model's exact file bytes."""
     digest = hashlib.sha256()

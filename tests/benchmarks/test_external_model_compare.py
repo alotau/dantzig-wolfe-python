@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -245,3 +248,86 @@ def test_explicit_override_applies_thresholds_to_incompatible_runs() -> None:
     assert comparison.compatibility_override is True
     assert comparison.passed is False
     assert comparison.violations[0].model_id == "model"
+
+
+def test_environment_solver_options_are_compared() -> None:
+    comparison = compare_benchmark_runs(
+        _run(_model("model"), environment={"solver_options_fingerprint": "a"}),
+        _run(
+            _model("model", total_seconds=20),
+            environment={"solver_options_fingerprint": "b"},
+        ),
+        thresholds={"relative_runtime": 0.1},
+    )
+    assert comparison.compatibility.mismatched_fields == ("solver_options_fingerprint",)
+    assert comparison.passed
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_entry_options_gate_thresholds(override: bool) -> None:
+    comparison = compare_benchmark_runs(
+        _run(_model("model", options_fingerprint="a")),
+        _run(_model("model", total_seconds=20, options_fingerprint="b")),
+        thresholds={"relative_runtime": 0.1},
+        override_environment_compatibility=override,
+    )
+    assert not comparison.models[0].environment_compatible
+    assert comparison.passed is not override
+
+
+@pytest.mark.parametrize("incomplete_side", ["baseline", "current"])
+@pytest.mark.parametrize("override", [False, True])
+def test_incomplete_entries_keep_deltas_but_do_not_fail_thresholds(
+    incomplete_side: str, override: bool
+) -> None:
+    baseline = _model("model")
+    current = _model("model", total_seconds=20)
+    (baseline if incomplete_side == "baseline" else current)["outcome"] = "incomplete"
+    comparison = compare_benchmark_runs(
+        _run(baseline),
+        _run(current),
+        thresholds={"relative_runtime": 0.1},
+        override_environment_compatibility=override,
+    )
+    assert comparison.models[0].runtime_delta.absolute_seconds == 10
+    assert comparison.passed
+
+
+def test_missing_fingerprints_are_not_input_compatible() -> None:
+    baseline = _model("model")
+    current = _model("model", total_seconds=20)
+    baseline["fingerprint"] = current["fingerprint"] = None
+    comparison = compare_benchmark_runs(
+        _run(baseline), _run(current), thresholds={"relative_runtime": 0.1}
+    )
+    assert comparison.models[0].fingerprints_match is None
+    assert not comparison.models[0].input_compatible
+    assert comparison.passed
+
+
+def test_comparison_output_is_written_and_redacted(tmp_path: Path) -> None:
+    baseline = _model("/private/model", total_seconds=10)
+    baseline["failure_reason"] = "failed at /private/input.lp"
+    output = tmp_path / "comparison.json"
+    comparison = compare_benchmark_runs(_run(baseline), _run(baseline), output=output)
+    data = json.loads(output.read_text())
+    assert comparison.passed
+    assert "/private" not in output.read_text()
+    assert data["models"][0]["model_id"] == "[REDACTED_PATH]"
+
+
+@pytest.mark.parametrize("alias", ["same", "symlink", "hardlink"])
+def test_comparison_output_cannot_overwrite_input(tmp_path: Path, alias: str) -> None:
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(_run(_model("model")).model_dump_json())
+    original = baseline.read_text()
+    output = tmp_path / "alias.json"
+    if alias == "same":
+        output = baseline
+    elif alias == "symlink":
+        output.symlink_to(baseline)
+    else:
+        os.link(baseline, output)
+    with pytest.raises(ValueError, match="different paths"):
+        compare_benchmark_runs(baseline, _run(_model("model")), output=output)
+    assert baseline.read_text() == original
