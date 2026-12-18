@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -11,9 +12,14 @@ from dwsolver.decomposition import (
     ConversionMapping,
     ConversionReport,
     ConversionResult,
+    _choose_blocks,
+    _improve_partition,
+    _tighten_bounds_from_master,
+    _validate_round_trip,
     convert_standard_lp,
     convert_standard_lp_text,
 )
+from dwsolver.lp_parser import StandardLP, parse_standard_lp_text
 from dwsolver.models import (
     DEFAULT_TOLERANCE,
     Block,
@@ -228,6 +234,126 @@ End
     assert solve(result.problem).objective == pytest.approx(-42.49999)
 
 
+def test_partition_helpers_cover_no_work_and_improving_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    standard = StandardLP(
+        variable_names=["a", "b", "c", "d"],
+        objective={"a": 1.0, "b": 1.0, "c": 1.0, "d": 1.0},
+        bounds={name: (0.0, None) for name in ["a", "b", "c", "d"]},
+        constraint_names=["coupling"],
+        constraint_senses=["<="],
+        constraint_rhs=[1.0],
+        constraint_coefficients=[{"a": 1.0, "b": 1.0}],
+        maximize=False,
+        objective_constant=0.0,
+        has_integer_domains=False,
+    )
+    initial = {"a": "block_0", "c": "block_0", "b": "block_1", "d": "block_1"}
+
+    assert _improve_partition(standard, initial.copy(), 1) == initial
+    improved = _improve_partition(standard, initial.copy(), 2)
+    assert improved["a"] == improved["b"]
+
+    monkeypatch.setattr("dwsolver.decomposition.CANDIDATE_MOVES_PER_NNZ", 0)
+    with pytest.raises(DWSolverInputError, match="candidate move limit"):
+        _improve_partition(standard, initial.copy(), 2)
+
+
+def test_block_selection_handles_empty_input_and_no_constraints() -> None:
+    empty = StandardLP(
+        variable_names=[],
+        objective={},
+        bounds={},
+        constraint_names=[],
+        constraint_senses=[],
+        constraint_rhs=[],
+        constraint_coefficients=[],
+        maximize=False,
+        objective_constant=0.0,
+        has_integer_domains=False,
+    )
+    with pytest.raises(DWSolverInputError, match="no variables"):
+        _choose_blocks(empty, None)
+
+    unconstrained = StandardLP(
+        variable_names=["x"],
+        objective={"x": 1.0},
+        bounds={"x": (0.0, None)},
+        constraint_names=[],
+        constraint_senses=[],
+        constraint_rhs=[],
+        constraint_coefficients=[],
+        maximize=False,
+        objective_constant=0.0,
+        has_integer_domains=False,
+    )
+    assert _choose_blocks(unconstrained, None) == [["x"]]
+
+
+def test_bound_tightening_skips_nonpositive_and_infeasible_rows() -> None:
+    standard = StandardLP(
+        variable_names=["x", "y"],
+        objective={"x": 1.0, "y": 1.0},
+        bounds={"x": (2.0, None), "y": (0.0, None)},
+        constraint_names=["negative", "impossible"],
+        constraint_senses=["<=", "<="],
+        constraint_rhs=[10.0, 1.0],
+        constraint_coefficients=[{"x": -1.0, "y": 1.0}, {"x": 1.0}],
+        maximize=False,
+        objective_constant=0.0,
+        has_integer_domains=False,
+    )
+
+    tightened = _tighten_bounds_from_master(standard, ["negative", "impossible"])
+    assert tightened["x"] == (2.0, None)
+
+
+def test_round_trip_validator_rejects_corrupt_problem_fields() -> None:
+    text = (_FIXTURES / "separable.lp").read_text()
+    standard = parse_standard_lp_text(text)
+    conversion = convert_standard_lp_text(text, max_blocks=2)
+    locations = dict(conversion.mapping.constraint_locations)
+
+    corruptions: list[Problem] = []
+
+    duplicate = conversion.problem.model_copy(deep=True)
+    duplicate.blocks[1].variable_names[0] = duplicate.blocks[0].variable_names[0]
+    corruptions.append(duplicate)
+
+    objective = conversion.problem.model_copy(deep=True)
+    objective.blocks[0].objective[0] += 1.0
+    corruptions.append(objective)
+
+    lower = conversion.problem.model_copy(deep=True)
+    lower.blocks[0].bounds[0] = lower.blocks[0].bounds[0].model_copy(update={"lower": 99.0})
+    corruptions.append(lower)
+
+    upper = conversion.problem.model_copy(deep=True)
+    upper.blocks[0].bounds[0] = upper.blocks[0].bounds[0].model_copy(update={"upper": 99.0})
+    corruptions.append(upper)
+
+    count = conversion.problem.model_copy(deep=True)
+    count.blocks[0].constraints.rhs.pop()
+    corruptions.append(count)
+
+    sense = conversion.problem.model_copy(deep=True)
+    sense.master.senses[0] = ">="
+    corruptions.append(sense)
+
+    rhs = conversion.problem.model_copy(deep=True)
+    rhs.master.rhs[0] += 1.0
+    corruptions.append(rhs)
+
+    coefficient = conversion.problem.model_copy(deep=True)
+    coefficient.blocks[0].linking_columns.values[0] += 1.0
+    corruptions.append(coefficient)
+
+    for corrupt in corruptions:
+        with pytest.raises(DWSolverInputError):
+            _validate_round_trip(standard, corrupt, locations)
+
+
 def test_invalid_max_blocks_has_actionable_diagnostic() -> None:
     with pytest.raises(DWSolverInputError, match="max_blocks"):
         convert_standard_lp_text((_FIXTURES / "separable.lp").read_text(), max_blocks=0)
@@ -250,6 +376,20 @@ def test_bounded_work_limit_is_reported(monkeypatch: pytest.MonkeyPatch) -> None
             (_FIXTURES / "separable.lp").read_text(),
             max_blocks=2,
         )
+
+
+def test_convert_standard_lp_reports_missing_and_io_errors(tmp_path: Path) -> None:
+    missing = tmp_path / "missing.lp"
+    with pytest.raises(DWSolverInputError, match="not found"):
+        convert_standard_lp(missing)
+
+    unreadable = tmp_path / "unreadable.lp"
+    unreadable.write_text("placeholder")
+    with (
+        patch.object(Path, "read_text", side_effect=OSError("blocked")),
+        pytest.raises(DWSolverInputError, match="Error reading"),
+    ):
+        convert_standard_lp(unreadable)
 
 
 def test_problem_standard_lp_library_methods() -> None:

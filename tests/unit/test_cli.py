@@ -5,7 +5,19 @@ from unittest.mock import patch
 
 from click.testing import CliRunner
 
-from dwsolver.cli import main
+from dwsolver.cli import _same_path, main
+
+
+def test_same_path_falls_back_when_resolve_is_unavailable(tmp_path: Path) -> None:
+    left = tmp_path / "left"
+    right = tmp_path / "right"
+
+    with (
+        patch.object(Path, "samefile", side_effect=OSError("samefile unavailable")),
+        patch.object(Path, "resolve", side_effect=OSError("resolve unavailable")),
+    ):
+        assert not _same_path(left, right)
+        assert _same_path(left, left)
 
 
 def test_decomposition_report_rejects_output_collision_before_solve_or_write(

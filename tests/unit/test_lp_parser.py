@@ -21,6 +21,10 @@ from pydantic import ValidationError
 from dwsolver.lp_parser import (
     MasterLP,
     SubproblemLP,
+    _parse_coeff,
+    _parse_constraint,
+    _parse_linear_expression,
+    _split_constraint_blocks,
     assemble_problem,
     infer_linking,
     load_problem_from_lp,
@@ -56,6 +60,47 @@ def test_parse_standard_lp_text_red_phase() -> None:
 
     assert standard_lp.variable_names == ["x1", "x2", "y1", "y2"]
     assert len(standard_lp.constraints) == 3
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("", 1.0), ("+", 1.0), ("-", -1.0), ("2.5e1", 25.0)])
+def test_parse_coeff_branches(raw: str, expected: float) -> None:
+    assert _parse_coeff(raw) == expected
+
+
+def test_linear_expression_trailing_space_and_missing_operator_are_handled() -> None:
+    assert _parse_linear_expression("x   ", "test") == ({"x": 1.0}, 0.0)
+    with pytest.raises(DWSolverInputError, match="missing operator"):
+        _parse_linear_expression("x y", "test")
+
+
+def test_constraint_parser_rejects_internal_invalid_forms() -> None:
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        _split_constraint_blocks("x <= 1\n c: x >= 0")
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        _parse_constraint("x <= 1")
+    with pytest.raises(DWSolverInputError, match="RHS must be a constant"):
+        _parse_constraint("c: x <= y")
+    with pytest.raises(DWSolverInputError, match="no variables"):
+        _parse_constraint("c: 1 <= 2")
+
+
+def test_bound_parser_rejects_contradictions_and_supports_reverse_upper() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n 4 >= x\nEnd\n"
+    )
+    assert parsed.bounds["x"] == (0.0, 4.0)
+
+    with pytest.raises(DWSolverInputError, match="lower .* exceeds"):
+        parse_standard_lp_text(
+            "Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n x >= 3\n x <= 2\nEnd\n"
+        )
+
+
+def test_standard_lp_rejects_missing_subject_to_and_missing_variables() -> None:
+    with pytest.raises(DWSolverInputError, match="Subject To"):
+        parse_standard_lp_text("Minimize\n obj: x\nBounds\n x >= 0\nEnd\n")
+    with pytest.raises(DWSolverInputError, match="no variables"):
+        parse_standard_lp_text("Minimize\n obj: 0\nSubject To\n c: 0 = 0\nEnd\n")
 
 
 def test_literal_objective_constants_are_preserved() -> None:
