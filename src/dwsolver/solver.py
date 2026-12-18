@@ -21,9 +21,10 @@ spawning more OS threads than there are subproblems.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import IO
+from typing import IO, cast
 
 from highspy import Highs, HighsModelStatus, kHighsInf
 
@@ -84,7 +85,8 @@ class _MasterLP:
         self._art_indices: list[int] = []
         self._n_art = 0
 
-        h = Highs()
+        highs_factory = cast(Callable[[], Highs], Highs)
+        h = highs_factory()
         h.silent()
         h.setOptionValue("solver", "simplex")
         self._h = h
@@ -215,13 +217,15 @@ def _initial_extreme_point(block: Block) -> list[float] | None:
     Uses zero objective so HiGHS returns any feasible point.
     """
     n_vars = len(block.variable_names)
-    h = Highs()
+    highs_factory = cast(Callable[[], Highs], Highs)
+    h = highs_factory()
     h.silent()
     h.setOptionValue("solver", "simplex")
 
     for j in range(n_vars):
         lb = block.bounds[j].lower
-        ub = block.bounds[j].upper if block.bounds[j].upper is not None else kHighsInf
+        upper = block.bounds[j].upper
+        ub = kHighsInf if upper is None else upper
         h.addCol(0.0, lb, ub, 0, [], [])
 
     for row_coeffs, rhs_val, sense in zip(
