@@ -1,0 +1,28 @@
+metadata:
+  generated: "2026-12-18"
+  source_spec: "specs/009-external-model-benchmarks/spec.md"
+  target_plan: "specs/009-external-model-benchmarks/plan.md"
+summary:
+  total_requirements: 15
+  covered_requirements: 15
+  missing_requirements: 0
+  coverage_percentage: 100.0
+requirements:
+  - {req_id: FR-001, req_description: "YAML manifest and model options", plan_mapping: {items: [{item_id: "1.1"}]}}
+  - {req_id: FR-002, req_description: "Local path resolution and no copying", plan_mapping: {items: [{item_id: "1.1"}, {item_id: "3.1"}]}}
+  - {req_id: FR-003, req_description: "End-to-end monolithic LP workflow", plan_mapping: {items: [{item_id: "2.1"}, {item_id: "3.1"}]}}
+  - {req_id: FR-004, req_description: "Repetitions, timing, RSS, dimensions, status", plan_mapping: {items: [{item_id: "1.1"}, {item_id: "2.1"}, {item_id: "3.1"}]}}
+  - {req_id: FR-005, req_description: "Isolation and failure handling", plan_mapping: {items: [{item_id: "2.1"}, {item_id: "3.1"}]}}
+  - {req_id: FR-006, req_description: "Structured and human-readable results", plan_mapping: {items: [{item_id: "3.1"}, {item_id: "5.1"}]}}
+  - {req_id: FR-007, req_description: "Model fingerprint", plan_mapping: {items: [{item_id: "3.1"}]}}
+  - {req_id: FR-008, req_description: "Baseline comparison and classification", plan_mapping: {items: [{item_id: "4.1"}]}}
+  - {req_id: FR-009, req_description: "Runtime and memory thresholds", plan_mapping: {items: [{item_id: "4.1"}]}}
+  - {req_id: FR-010, req_description: "Threshold failure status", plan_mapping: {items: [{item_id: "4.1"}, {item_id: "5.1"}]}}
+  - {req_id: FR-011, req_description: "Environment metadata and compatibility", plan_mapping: {items: [{item_id: "1.1"}, {item_id: "4.1"}]}}
+  - {req_id: FR-012, req_description: "Opt-in and no-manifest skip", plan_mapping: {items: [{item_id: "3.1"}, {item_id: "5.1"}]}}
+  - {req_id: FR-013, req_description: "Library and CLI entry points", plan_mapping: {items: [{item_id: "5.1"}]}}
+  - {req_id: FR-014, req_description: "Distinct outcomes", plan_mapping: {items: [{item_id: "1.1"}, {item_id: "2.1"}, {item_id: "4.1"}, {item_id: "5.1"}]}}
+  - {req_id: FR-015, req_description: "No model/path leakage", plan_mapping: {items: [{item_id: "1.1"}, {item_id: "3.1"}, {item_id: "5.1"}]}}
+missing_requirements: []
+orphan_plan_items: []
+validation: {passed: true, errors: [], warnings: []}

@@ -1,6 +1,7 @@
 """Focused unit tests for the dwsolver command-line interface."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from click.testing import CliRunner
@@ -46,3 +47,201 @@ def test_decomposition_report_rejects_output_collision_before_solve_or_write(
     parse_standard_lp.assert_not_called()
     solve.assert_not_called()
     write_text.assert_not_called()
+
+
+def test_benchmark_run_command_forwards_manifest_and_run_options(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "models.yaml"
+    output_path = tmp_path / "benchmark.json"
+    manifest_path.write_text("models: []\n", encoding="utf-8")
+
+    with patch("dwsolver.cli.run_external_model_benchmarks", create=True) as run_benchmarks:
+        run_benchmarks.return_value = SimpleNamespace(outcome="success")
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "run",
+                "--manifest",
+                str(manifest_path),
+                "--output",
+                str(output_path),
+                "--repetitions",
+                "2",
+                "--fail-fast",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    run_benchmarks.assert_called_once()
+    assert str(manifest_path) in repr(run_benchmarks.call_args)
+    assert 2 in run_benchmarks.call_args.kwargs.values()
+    assert True in run_benchmarks.call_args.kwargs.values()
+
+
+def test_benchmark_compare_command_forwards_baseline_current_and_output(
+    tmp_path: Path,
+) -> None:
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    output_path = tmp_path / "comparison.json"
+    baseline_path.write_text("{}\n", encoding="utf-8")
+    current_path.write_text("{}\n", encoding="utf-8")
+
+    with patch("dwsolver.cli.compare_benchmark_runs", create=True) as compare_runs:
+        compare_runs.return_value = SimpleNamespace(threshold_exceeded=False)
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "compare",
+                "--baseline",
+                str(baseline_path),
+                "--current",
+                str(current_path),
+                "--output",
+                str(output_path),
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    compare_runs.assert_called_once()
+    assert str(baseline_path) in repr(compare_runs.call_args)
+    assert str(current_path) in repr(compare_runs.call_args)
+    assert str(output_path) in repr(compare_runs.call_args)
+
+
+def test_benchmark_run_without_manifest_is_a_skip() -> None:
+    result = CliRunner().invoke(main, ["benchmark", "run"], env={})
+
+    assert result.exit_code == 0, result.output
+    assert "skipped" in result.output.lower() or "not configured" in result.output.lower()
+
+
+def test_existing_flat_dwsolver_files_invocation_remains_compatible(tmp_path: Path) -> None:
+    master_path = tmp_path / "master.lp"
+    subproblem_path = tmp_path / "subproblem.lp"
+    output_path = tmp_path / "result.json"
+    problem = object()
+    solution = SimpleNamespace(model_dump=lambda: {"status": "optimal"})
+
+    with (
+        patch("dwsolver.cli.Problem.from_lp", return_value=problem) as parse_lp,
+        patch("dwsolver.cli.solve", return_value=solution) as solve,
+    ):
+        result = CliRunner().invoke(
+            main,
+            [
+                "--output",
+                str(output_path),
+                "--workers",
+                "2",
+                str(master_path),
+                str(subproblem_path),
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    parse_lp.assert_called_once_with(str(master_path), [str(subproblem_path)])
+    solve.assert_called_once()
+    assert solve.call_args.kwargs["workers"] == 2
+    assert output_path.exists()
+
+
+def test_benchmark_run_rejects_output_manifest_collision_before_execution(
+    tmp_path: Path,
+) -> None:
+    manifest_path = tmp_path / "models.yaml"
+    manifest_path.write_text("models: []\n", encoding="utf-8")
+
+    with patch("dwsolver.cli.run_external_model_benchmarks", create=True) as run_benchmarks:
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "run",
+                "--manifest",
+                str(manifest_path),
+                "--output",
+                str(manifest_path),
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "different paths" in result.output.lower()
+    run_benchmarks.assert_not_called()
+
+
+def test_benchmark_compare_rejects_output_collision_before_execution(tmp_path: Path) -> None:
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    baseline_path.write_text("{}\n", encoding="utf-8")
+    current_path.write_text("{}\n", encoding="utf-8")
+
+    with patch("dwsolver.cli.compare_benchmark_runs", create=True) as compare_runs:
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "compare",
+                "--baseline",
+                str(baseline_path),
+                "--current",
+                str(current_path),
+                "--output",
+                str(current_path),
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "different paths" in result.output.lower()
+    compare_runs.assert_not_called()
+
+
+def test_benchmark_run_reports_unsupported_platform(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "models.yaml"
+    output_path = tmp_path / "benchmark.json"
+    manifest_path.write_text("models: []\n", encoding="utf-8")
+
+    with patch(
+        "dwsolver.cli.run_external_model_benchmarks",
+        side_effect=RuntimeError("unsupported platform: win32"),
+        create=True,
+    ):
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "run",
+                "--manifest",
+                str(manifest_path),
+                "--output",
+                str(output_path),
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "unsupported platform" in result.output.lower()
+
+
+def test_benchmark_run_validates_output_paths_before_execution(tmp_path: Path) -> None:
+    manifest_path = tmp_path / "models.yaml"
+    missing_output = tmp_path / "missing" / "benchmark.json"
+    manifest_path.write_text("models: []\n", encoding="utf-8")
+
+    with patch("dwsolver.cli.run_external_model_benchmarks", create=True) as run_benchmarks:
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "run",
+                "--manifest",
+                str(manifest_path),
+                "--output",
+                str(missing_output),
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "output" in result.output.lower()
+    assert "directory" in result.output.lower()
+    run_benchmarks.assert_not_called()

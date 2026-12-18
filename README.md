@@ -186,6 +186,19 @@ The converter produces a deterministic five-field report and uses bounded heuris
 
 ---
 
+## External model performance benchmarks
+
+Benchmark monolithic LP files without copying them into the repository:
+
+```bash
+dwsolver benchmark run --manifest benchmark-models.yaml --output benchmark.json
+dwsolver benchmark compare --baseline baseline.json --current benchmark.json --output comparison.json
+```
+
+The YAML manifest uses local relative or absolute paths, but result artifacts never persist absolute paths. Linux/macOS workers measure per-phase wall time and isolated-process peak RSS across configurable repetitions. See [the benchmark quickstart](specs/009-external-model-benchmarks/quickstart.md) for schema, thresholds, privacy, and CI setup.
+
+---
+
 ## Development
 
 ```bash
