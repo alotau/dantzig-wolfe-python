@@ -18,9 +18,15 @@ import sys
 from pathlib import Path
 
 import click
+from pydantic import BaseModel
 
-from dwsolver.benchmarks import compare_benchmark_runs, run_external_model_benchmarks
-from dwsolver.benchmarks.models import BenchmarkRun, BenchmarkThresholds
+from dwsolver.benchmarks import (
+    compare_benchmark_runs,
+    load_benchmark_manifest,
+    run_external_model_benchmarks,
+)
+from dwsolver.benchmarks.models import BenchmarkOutcome, BenchmarkThresholds
+from dwsolver.benchmarks.runner import _same_path, serialize_benchmark_run_json
 from dwsolver.models import DEFAULT_TOLERANCE, DWSolverInputError, Problem
 from dwsolver.solver import solve
 
@@ -49,17 +55,6 @@ def _detect_format(files: tuple[str, ...], fmt: str | None) -> str:
         f"Cannot determine input format from extension {first_ext!r}. "
         "Use --format json or --format lp."
     )
-
-
-def _same_path(left: Path, right: Path) -> bool:
-    """Return whether two paths refer to the same output location."""
-    try:
-        return left.samefile(right)
-    except (OSError, RuntimeError):
-        try:
-            return left.resolve() == right.resolve()
-        except (OSError, RuntimeError):
-            return left.absolute() == right.absolute()
 
 
 @click.command()
@@ -232,14 +227,8 @@ def _validate_output_path(output: Path, *inputs: Path) -> None:
         raise click.ClickException(f"output path is not a file: {output}")
 
 
-def _write_json(path: Path, model: BenchmarkRun | object) -> None:
-    if hasattr(model, "model_dump"):
-        payload = model.model_dump(mode="json")
-    elif hasattr(model, "__dict__"):
-        payload = vars(model)
-    else:
-        payload = model
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+def _write_json(path: Path, model: BaseModel) -> None:
+    path.write_text(serialize_benchmark_run_json(model), encoding="utf-8")
 
 
 def _benchmark_run(
@@ -257,22 +246,26 @@ def _benchmark_run(
         effective_manifest = Path(configured) if configured else None
     if effective_manifest is not None and not effective_manifest.is_file():
         raise click.ClickException(f"benchmark manifest not found: {effective_manifest}")
-    if output is not None:
-        _validate_output_path(output, *([effective_manifest] if effective_manifest else []))
+    _validate_output_path(output, *([effective_manifest] if effective_manifest else []))
     try:
+        loaded = load_benchmark_manifest(effective_manifest) if effective_manifest else None
+        if loaded is not None:
+            _validate_output_path(output, *(model.path for model in loaded.models))
         run = run_external_model_benchmarks(
-            effective_manifest,
+            loaded,
             repetitions=repetitions,
             fail_fast=fail_fast,
             explicitly_requested=effective_manifest is not None,
         )
-    except (RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     if effective_manifest is None:
         click.echo("benchmark skipped: no manifest configured")
         return
     _write_json(output, run)
     click.echo(f"Benchmark result written to {output}")
+    if run.outcome not in (BenchmarkOutcome.SUCCESS, BenchmarkOutcome.SKIPPED):
+        raise click.ClickException(f"benchmark run unsuccessful: {run.outcome}")
 
 
 def _benchmark_compare(
@@ -304,7 +297,6 @@ def _benchmark_compare(
         override_environment_compatibility=override_environment_compatibility,
         output=output,
     )
-    _write_json(output, comparison)
     click.echo(f"Benchmark comparison written to {output}")
     threshold_exceeded = bool(
         getattr(comparison, "threshold_exceeded", False) or not getattr(comparison, "passed", True)

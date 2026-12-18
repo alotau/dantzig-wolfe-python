@@ -1,12 +1,37 @@
 """Focused unit tests for the dwsolver command-line interface."""
 
+import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from click.testing import CliRunner
 
+from dwsolver.benchmarks.models import BenchmarkEnvironment, BenchmarkRun, ModelBenchmarkResult
 from dwsolver.cli import _same_path, main
+
+
+def _benchmark_run(outcome: str = "success") -> BenchmarkRun:
+    return BenchmarkRun(
+        environment=BenchmarkEnvironment(
+            operating_system="Linux",
+            architecture="x86_64",
+            python_version="3.11",
+            highspy_version="1",
+            cpu_model="test",
+            timestamp="now",
+        ),
+        models=[
+            ModelBenchmarkResult(
+                id="/private/model",
+                fingerprint="abc",
+                failure_reason="failed at /private/input.lp",
+            )
+        ],
+        outcome=outcome,
+        message="details at /private/input.lp",
+    )
 
 
 def test_same_path_falls_back_when_resolve_is_unavailable(tmp_path: Path) -> None:
@@ -55,7 +80,7 @@ def test_benchmark_run_command_forwards_manifest_and_run_options(tmp_path: Path)
     manifest_path.write_text("models: []\n", encoding="utf-8")
 
     with patch("dwsolver.cli.run_external_model_benchmarks", create=True) as run_benchmarks:
-        run_benchmarks.return_value = SimpleNamespace(outcome="success")
+        run_benchmarks.return_value = _benchmark_run()
         result = CliRunner().invoke(
             main,
             [
@@ -73,7 +98,7 @@ def test_benchmark_run_command_forwards_manifest_and_run_options(tmp_path: Path)
 
     assert result.exit_code == 0, result.output
     run_benchmarks.assert_called_once()
-    assert str(manifest_path) in repr(run_benchmarks.call_args)
+    assert run_benchmarks.call_args.args[0].models == ()
     assert 2 in run_benchmarks.call_args.kwargs.values()
     assert True in run_benchmarks.call_args.kwargs.values()
 
@@ -111,7 +136,9 @@ def test_benchmark_compare_command_forwards_baseline_current_and_output(
 
 
 def test_benchmark_run_without_manifest_is_a_skip() -> None:
-    result = CliRunner().invoke(main, ["benchmark", "run"], env={})
+    result = CliRunner().invoke(
+        main, ["benchmark", "run"], env={"DWSOLVER_BENCHMARK_MANIFEST": None}
+    )
 
     assert result.exit_code == 0, result.output
     assert "skipped" in result.output.lower() or "not configured" in result.output.lower()
@@ -245,3 +272,68 @@ def test_benchmark_run_validates_output_paths_before_execution(tmp_path: Path) -
     assert "output" in result.output.lower()
     assert "directory" in result.output.lower()
     run_benchmarks.assert_not_called()
+
+
+def test_benchmark_run_rejects_model_output_aliases_before_execution(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.lp"
+    model_path.write_text("model contents")
+    manifest_path = tmp_path / "models.yaml"
+    manifest_path.write_text("models:\n  - id: model\n    path: model.lp\n")
+    symlink = tmp_path / "symlink.lp"
+    symlink.symlink_to(model_path)
+    hardlink = tmp_path / "hardlink.lp"
+    os.link(model_path, hardlink)
+
+    for output in (model_path, symlink, hardlink):
+        with patch("dwsolver.cli.run_external_model_benchmarks") as run_benchmarks:
+            result = CliRunner().invoke(
+                main,
+                ["benchmark", "run", "--manifest", str(manifest_path), "--output", str(output)],
+            )
+        assert result.exit_code == 1
+        assert "different paths" in result.output
+        assert model_path.read_text() == "model contents"
+        run_benchmarks.assert_not_called()
+
+
+def test_benchmark_cli_artifacts_redact_paths_and_report_unsuccessful_outcomes(
+    tmp_path: Path,
+) -> None:
+    manifest_path = tmp_path / "models.yaml"
+    manifest_path.write_text("models: []\n")
+    for outcome in ("incomplete", "unsupported-platform", "failed"):
+        output = tmp_path / f"{outcome}.json"
+        with patch(
+            "dwsolver.cli.run_external_model_benchmarks", return_value=_benchmark_run(outcome)
+        ):
+            result = CliRunner().invoke(
+                main,
+                ["benchmark", "run", "--manifest", str(manifest_path), "--output", str(output)],
+            )
+        assert result.exit_code == 1
+        assert outcome in result.output
+        assert "/private" not in output.read_text()
+        assert json.loads(output.read_text())["outcome"] == outcome
+
+
+def test_benchmark_compare_cli_redacts_paths(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    current = tmp_path / "current.json"
+    output = tmp_path / "comparison.json"
+    baseline.write_text(_benchmark_run().model_dump_json())
+    current.write_text(_benchmark_run().model_dump_json())
+    result = CliRunner().invoke(
+        main,
+        [
+            "benchmark",
+            "compare",
+            "--baseline",
+            str(baseline),
+            "--current",
+            str(current),
+            "--output",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "/private" not in output.read_text()
