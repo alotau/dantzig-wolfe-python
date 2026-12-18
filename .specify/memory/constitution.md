@@ -1,18 +1,24 @@
 <!--
 SYNC IMPACT REPORT
 ==================
-Version change: 2.0.2 → 2.0.3 (PATCH: added "keep branches current" rule to Development
-Workflow step 0 — feature branches MUST merge from origin/main before every push to remote;
-conflicts MUST be resolved locally. Motivated by CI failures caused by diverged branches.)
-Previous: 2.0.1 → 2.0.2 (PATCH: added explicit branch-discipline step 0 to Development Workflow)
-Previous: 2.0.0 → 2.0.1 (PATCH: corrected Principle II protocol line — stdout → designated output file)
-Modified principles: N/A
-Added sections: Development Workflow step 0 — "keep branches current" sub-rule
+Version change: 2.0.3 → 2.1.0 (MINOR: added independent semantic-validation and
+pre-merge review requirements; materially expanded parser, numerical, CLI, and testing gates.)
+Modified principles:
+  - II. CLI Interface — added pre-execution output-path validation and failure atomicity
+  - III. Test-First — added adversarial, independent-reference, and equivalence-variant testing
+  - V. Numerical Correctness — added independent source-model round-trip validation
+Added sections:
+  - VI. Independent Semantic Review
+  - CI/CD review and deterministic-toolchain gates
 Removed sections: N/A
 Templates requiring updates:
-  - .specify/templates/tasks-template.md  ✅ no structural change required; rule is self-contained under step 0
-Follow-up TODOs: enforce branch protection rules on GitHub to block pushes to main at the remote.
+  - .specify/templates/spec-template.md ✅ added adversarial/equivalence and failure-atomicity prompts
+  - .specify/templates/plan-template.md ✅ added mandatory constitution-check coverage prompts
+  - .specify/templates/tasks-template.md ✅ added independent validation and review task categories
+  - .specify/templates/commands/ N/A — directory not present
+Follow-up TODOs: N/A
 -->
+
 
 # DWSolver Constitution
 
@@ -35,6 +41,9 @@ Every capability exposed by the library MUST also be reachable via a standalone
 command-line interface (`dwsolver` entry point). The CLI is a first-class artifact,
 not an afterthought.
 
+All output paths MUST be validated for writability and collision before solving or transforming
+input. A failed invocation MUST NOT overwrite or partially replace a previously valid artifact.
+
 Protocol: problem files and options via arguments/stdin → solution output to the designated output file (not stdout) → errors and diagnostics to stderr. Input formats are NOT required to be
 compatible with the original C solver. Modern, well-structured formats (e.g., JSON,
 TOML, or a purpose-designed schema) are preferred where they better serve usability
@@ -49,6 +58,13 @@ TDD is mandatory. The Red-Green-Refactor cycle MUST be strictly enforced:
 - Tests are written and reviewed before implementation begins.
 - Tests MUST be confirmed to fail before implementation.
 - Implementation proceeds only to make failing tests pass.
+- Parser and converter tests MUST include unsupported syntax, repeated declarations, malformed
+  tokens, semantic variants, and round-trip cases that are independent of implementation
+  assumptions.
+- Every optimization or transformation MUST be checked against independently calculated or
+  externally established reference outcomes, not only values derived from the new code path.
+- Features with CLI output MUST test path collisions, pre-flight validation, and failure
+  atomicity before implementation is complete.
 
 Automated tests run on every push to the remote repository via CI. Merging to
 `main` is **blocked** unless all tests are passing. This is enforced by branch
@@ -79,6 +95,25 @@ non-negotiable and supersedes performance considerations.
   problem types MUST include a reference optimum in their test fixtures.
 - Numerical instability, degenerate cases, and infeasible/unbounded subproblems
   MUST be handled explicitly — silent wrong answers are a critical defect.
+- Every converter or parser MUST either fully consume a supported construct or reject it
+  explicitly. Unrecognized or leftover input MUST NOT be silently ignored.
+- Transformation round trips MUST be validated against an independent representation of the
+  original source model, not only against the parser's own intermediate representation.
+- Numerical and status equivalence MUST cover bounded, infeasible, unbounded, degenerate,
+  maximization/minimization, and locally unbounded but globally bounded cases.
+
+### VI. Independent Semantic Review
+
+Before a feature is declared merge-ready, it MUST receive an independent semantic review that
+is separate from the implementation and its self-authored tests. The review MUST evaluate:
+
+- model or data preservation across every conversion boundary;
+- parser completeness, unsupported-syntax rejection, and adversarial equivalent inputs;
+- output-path collisions, failure atomicity, and backward compatibility;
+- independently established reference outcomes and numerical status preservation.
+
+High-severity semantic findings block merge. Review findings that reveal a governance gap MUST
+be converted into a constitution, template, or checklist amendment before closure.
 
 ## CI/CD & Quality Gates
 
@@ -92,6 +127,12 @@ via GitHub Actions. The following gates MUST pass before any merge to `main`:
    (e.g., `ruff` for linting and format checking).
 4. **Type checking** — static type checking MUST pass (e.g., `mypy` or `pyright`
    in strict mode).
+5. **Adversarial semantic tests** — parser/converter features MUST exercise unsupported syntax,
+   equivalent input spellings, round-trip fidelity, and numerical status preservation.
+6. **Independent review** — all high-severity semantic review findings MUST be resolved before
+   merge.
+7. **Reproducible toolchain** — lint, format, and type-check tool versions MUST be pinned or
+   locked so local and CI validation use the same rules.
 
 Branch protection on `main` enforces these gates. Direct pushes to `main` are
 forbidden. All changes arrive via pull requests.
@@ -121,6 +162,9 @@ forbidden. All changes arrive via pull requests.
    and confirmed failing before implementation begins.
 5. **PR review** — all PRs MUST verify compliance with this constitution before
    merge. The reviewer is responsible for raising constitutional violations.
+6. **Independent semantic review** — before merge readiness, an independent review MUST cover
+   conversion fidelity, adversarial parser cases, output atomicity, and numerical equivalence.
+   A passing self-authored suite is not sufficient evidence by itself.
 
 Reference material: the original C implementation at
 `https://github.com/alotau/dwsolver` serves as the algorithmic reference. When
@@ -152,4 +196,4 @@ document prevails.
 **Compliance review**: Every PR reviewer MUST check compliance with this
 constitution. Non-compliance blocks merge, same as a failing test.
 
-**Version**: 2.0.3 | **Ratified**: 2026-03-03 | **Last Amended**: 2026-03-05
+**Version**: 2.1.0 | **Ratified**: 2026-03-03 | **Last Amended**: 2026-12-18
