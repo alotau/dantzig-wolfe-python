@@ -16,8 +16,9 @@ from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
+from dwsolver.decomposition import _convert_standard_lp
 from dwsolver.lp_parser import parse_standard_lp_text
-from dwsolver.models import DEFAULT_TOLERANCE, MAX_ITERATIONS, Problem
+from dwsolver.models import DEFAULT_TOLERANCE, MAX_ITERATIONS
 from dwsolver.solver import solve
 
 _SUPPORTED_PLATFORMS = frozenset({"linux", "darwin"})
@@ -126,20 +127,6 @@ def classify_worker_failure(
     return None
 
 
-def _dimensions(model_path: Path) -> dict[str, int]:
-    standard = parse_standard_lp_text(model_path.read_text(encoding="utf-8"))
-    return {
-        "variables": len(standard.variable_names),
-        "constraints": len(standard.constraint_names),
-        "nonzeros": sum(
-            1
-            for row in standard.constraint_coefficients
-            for coefficient in row.values()
-            if coefficient != 0.0
-        ),
-    }
-
-
 def _incomplete_result(
     repetition: int, reason: str, *, model_id: str | None = None
 ) -> WorkerResult:
@@ -161,8 +148,17 @@ def execute_worker_request(request: WorkerRequest) -> WorkerResult:
     started = time.perf_counter()
     try:
         conversion_started = started
-        conversion = Problem.from_standard_lp(request.model_path, request.max_blocks)
-        dimensions = _dimensions(Path(request.model_path))
+        standard = parse_standard_lp_text(Path(request.model_path).read_text(encoding="utf-8"))
+        dimensions = {
+            "variables": len(standard.variable_names),
+            "constraints": len(standard.constraint_names),
+            "nonzeros": sum(
+                coefficient != 0.0
+                for row in standard.constraint_coefficients
+                for coefficient in row.values()
+            ),
+        }
+        conversion = _convert_standard_lp(standard, request.max_blocks)
         conversion_finished = time.perf_counter()
 
         solve_started = conversion_finished

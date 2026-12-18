@@ -183,7 +183,7 @@ class ModelBenchmarkResult(FrozenBenchmarkModel):
     """Benchmark evidence and outcome for a single model."""
 
     id: str = Field(validation_alias=AliasChoices("id", "model_id"))
-    fingerprint: str
+    fingerprint: str | None
     options_fingerprint: str = ""
     dimensions: dict[str, int] | None = None
     selected_block_count: int | None = Field(default=None, ge=0)

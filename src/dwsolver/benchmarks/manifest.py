@@ -61,9 +61,6 @@ def _validated_model_payload(
     relative_path = None if raw_path.is_absolute() else raw_path.as_posix()
     resolved_path = raw_path if raw_path.is_absolute() else manifest_directory / raw_path
     resolved_path = resolved_path.resolve()
-    if not resolved_path.is_file():
-        raise ValueError(f"{path_label} does not reference an existing file")
-
     payload["path"] = resolved_path
 
     fields = _model_fields(BenchmarkModel)

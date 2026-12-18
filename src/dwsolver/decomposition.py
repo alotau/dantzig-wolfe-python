@@ -376,7 +376,10 @@ def _validate_round_trip(
 
 def convert_standard_lp_text(text: str, max_blocks: int | None = None) -> ConversionResult:
     """Convert complete CPLEX LP text into a solver-ready block-angular Problem."""
-    standard = parse_standard_lp_text(text)
+    return _convert_standard_lp(parse_standard_lp_text(text), max_blocks)
+
+
+def _convert_standard_lp(standard: StandardLP, max_blocks: int | None = None) -> ConversionResult:
     if standard.has_integer_domains:
         raise DWSolverInputError("Standard LP: integer/general variable domains are unsupported")
 
