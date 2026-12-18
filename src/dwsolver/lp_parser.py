@@ -34,16 +34,17 @@ from dwsolver.models import (
 # letters, digits, underscores, dots, parentheses, and commas.  This covers
 # the four_sea convention ``w(AC8_7,SEA,199)`` as well as ordinary names.
 _VARNAME = r"[a-zA-Z_][a-zA-Z0-9_.,()]*"
+_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
 # Match an optional ±coefficient then a variable name.
 # Examples:  "- 2 x1"  "+ y"  "3.5 z"  "w(AC8_7,SEA,199)"
-_COEFF_VAR_RE = re.compile(r"([+-]?\s*(?:\d+(?:\.\d+)?)?\s*)(" + _VARNAME + r")")
+_COEFF_VAR_RE = re.compile(r"([+-]?\s*(?:" + _NUMBER + r")?\s*)(" + _VARNAME + r")")
 
 # Block comment delimiters:  \* ... *\  (used for "constant term = N")
 _BLOCK_COMMENT_RE = re.compile(r"\\\*.*?\*\\", re.DOTALL)
 
 # Objective constant term inside a block comment.
-_OBJ_CONST_RE = re.compile(r"\\\*\s*constant\s+term\s*=\s*(-?\d+(?:\.\d+)?)\s*\*\\")
+_OBJ_CONST_RE = re.compile(r"\\\*\s*constant\s+term\s*=\s*(-?" + _NUMBER + r")\s*\*\\")
 
 # Section headers (case-insensitive; leading whitespace permitted).
 _HDR_RE = re.compile(
@@ -67,11 +68,11 @@ _SECTION_KEY_MAP: dict[str, str] = {
 
 # Bounds line patterns — try in this order to avoid partial double-bound matches.
 _DOUBLE_BOUND_RE = re.compile(
-    r"(-?\d+(?:\.\d+)?)\s*<=\s*(" + _VARNAME + r")\s*<=\s*(-?\d+(?:\.\d+)?)"
+    r"(-?" + _NUMBER + r")\s*<=\s*(" + _VARNAME + r")\s*<=\s*(-?" + _NUMBER + r")"
 )
 _FREE_VAR_RE = re.compile(r"(" + _VARNAME + r")\s+free", re.IGNORECASE)
-_LOWER_BOUND_RE = re.compile(r"(" + _VARNAME + r")\s*>=\s*(-?\d+(?:\.\d+)?)")
-_UPPER_BOUND_RE = re.compile(r"(" + _VARNAME + r")\s*<=\s*(-?\d+(?:\.\d+)?)")
+_LOWER_BOUND_RE = re.compile(r"(" + _VARNAME + r")\s*>=\s*(-?" + _NUMBER + r")")
+_UPPER_BOUND_RE = re.compile(r"(" + _VARNAME + r")\s*<=\s*(-?" + _NUMBER + r")")
 
 # ---------------------------------------------------------------------------
 # Intermediate dataclasses  (internal — not exported)
@@ -111,6 +112,27 @@ class LinkingSpec:
     rows: list[int]
     cols: list[int]
     values: list[float]
+
+
+@dataclasses.dataclass(frozen=True)
+class StandardLP:
+    """Parsed representation of one complete standard CPLEX LP file."""
+
+    variable_names: list[str]
+    objective: dict[str, float]
+    bounds: dict[str, tuple[float, float | None]]
+    constraint_names: list[str]
+    constraint_senses: list[str]
+    constraint_rhs: list[float]
+    constraint_coefficients: list[dict[str, float]]
+    maximize: bool
+    objective_constant: float
+    has_integer_domains: bool
+
+    @property
+    def constraints(self) -> list[dict[str, float]]:
+        """Expose parsed constraints as coefficient dictionaries for tests and clients."""
+        return self.constraint_coefficients
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +241,7 @@ def _parse_master_constraints(
         body = block[name_m.end() :]
         body_flat = body.replace("\n", " ")
 
-        sense_m = re.search(r"(<=|>=|=)\s*(-?\d+(?:\.\d+)?)\s*$", body_flat)
+        sense_m = re.search(r"(<=|>=|=)\s*(-?" + _NUMBER + r")\s*$", body_flat)
         if not sense_m:
             continue
         sense = sense_m.group(1)
@@ -267,7 +289,7 @@ def _parse_subproblem_constraints(
         body = block[name_m.end() :]
         body_flat = body.replace("\n", " ")
 
-        sense_m = re.search(r"(<=|>=|=)\s*(-?\d+(?:\.\d+)?)\s*$", body_flat)
+        sense_m = re.search(r"(<=|>=|=)\s*(-?" + _NUMBER + r")\s*$", body_flat)
         if not sense_m:
             continue
         sense = sense_m.group(1)
@@ -404,6 +426,70 @@ def parse_master(text: str) -> MasterLP:
         objective=objective,
         row_coefficients=row_coefficients,
         obj_constant=obj_constant,
+    )
+
+
+def parse_standard_lp_text(text: str) -> StandardLP:
+    """Parse one complete CPLEX LP file for automatic block decomposition."""
+    const_match = _OBJ_CONST_RE.search(text)
+    objective_constant = float(const_match.group(1)) if const_match else 0.0
+    clean = _clean_text(text)
+    sections = _split_sections(clean)
+
+    maximize = "maximize" in sections
+    objective = _parse_obj_section(
+        sections["maximize"] if maximize else sections.get("minimize", ""),
+        negate=False,
+    )
+
+    if "subject_to" not in sections:
+        raise DWSolverInputError("Standard LP: no 'Subject To' section found")
+
+    names, senses, rhs, coefficients = _parse_master_constraints(sections["subject_to"])
+    constraint_blocks = _split_constraint_blocks(sections["subject_to"])
+    if len(names) != len(constraint_blocks):
+        raise DWSolverInputError(
+            "Malformed standard LP: every constraint must have a name, sense, and RHS"
+        )
+
+    var_names: list[str] = []
+    seen: set[str] = set()
+
+    def add_names(names_to_add: list[str]) -> None:
+        for name in names_to_add:
+            if name not in seen:
+                seen.add(name)
+                var_names.append(name)
+
+    add_names(list(objective.keys()))
+    for row in coefficients:
+        add_names(list(row.keys()))
+
+    bound_names: list[str] = []
+    bound_values: list[tuple[float, float | None]] = []
+    if "bounds" in sections:
+        bound_names, bound_values = _parse_bounds_section(sections["bounds"])
+    add_names(bound_names)
+
+    bounds: dict[str, tuple[float, float | None]] = {name: (-0.0, None) for name in var_names}
+    for name, bounds_tuple in zip(bound_names, bound_values, strict=True):
+        bounds[name] = bounds_tuple
+
+    if not var_names:
+        raise DWSolverInputError("Malformed standard LP: no variables found")
+
+    has_integer_domains = "generals" in sections
+    return StandardLP(
+        variable_names=var_names,
+        objective=objective,
+        bounds=bounds,
+        constraint_names=names,
+        constraint_senses=senses,
+        constraint_rhs=rhs,
+        constraint_coefficients=coefficients,
+        maximize=maximize,
+        objective_constant=objective_constant,
+        has_integer_domains=has_integer_domains,
     )
 
 

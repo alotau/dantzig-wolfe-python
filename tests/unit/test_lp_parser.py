@@ -25,6 +25,7 @@ from dwsolver.lp_parser import (
     infer_linking,
     load_problem_from_lp,
     parse_master,
+    parse_standard_lp_text,
     parse_subproblem,
     resolve_block_objective,
 )
@@ -44,6 +45,18 @@ SUBPROB_3 = _FOUR_SEA_DIR / "subprob_3.cplex"
 SUBPROB_4 = _FOUR_SEA_DIR / "subprob_4.cplex"
 
 ALL_SUBPROBS = [SUBPROB_1, SUBPROB_2, SUBPROB_3, SUBPROB_4]
+
+
+_STANDARD_LP_FIXTURE = _FIXTURES_DIR / "standard_lp" / "separable.lp"
+
+
+def test_parse_standard_lp_text_red_phase() -> None:
+    """Phase 1 red test: the complete single-LP parser is not implemented yet."""
+    standard_lp = parse_standard_lp_text(_STANDARD_LP_FIXTURE.read_text(encoding="utf-8"))
+
+    assert standard_lp.variable_names == ["x1", "x2", "y1", "y2"]
+    assert len(standard_lp.constraints) == 3
+
 
 # ---------------------------------------------------------------------------
 # Minimal synthetic LP text for fast unit tests

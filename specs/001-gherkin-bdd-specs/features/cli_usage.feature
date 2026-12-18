@@ -121,3 +121,27 @@ Feature: Command Line Interface — Dantzig-Wolfe Solver
     Then the exit code is 0
     And the solution file contains status "optimal"
     And solver diagnostic lines are written to the output
+  # ---------------------------------------------------------------------------
+  # Automatic block-angular conversion
+  # ---------------------------------------------------------------------------
+
+  Scenario: Convert a standard LP and write a decomposition report
+    Given a standard LP input file "standard_lp/separable.lp"
+    When I run "dwsolver solve standard_lp/separable.lp --max-blocks 2 --decomposition-report"
+    Then the exit code is 0
+    And a solution file "separable.solution.json" is created
+    And a decomposition report "separable.decomposition.json" is created
+
+  Scenario: Reject decomposition report for existing JSON input before solving
+    Given a valid block-angular LP input file "simple_two_block.json"
+    When I run "dwsolver solve simple_two_block.json --decomposition-report"
+    Then the exit code is non-zero
+    And an error message is written to stderr
+    And no solution file is created
+
+  Scenario: Reject malformed standard LP with a clear error
+    Given a standard LP input file "standard_lp/malformed.lp"
+    When I run "dwsolver solve standard_lp/malformed.lp --decomposition-report"
+    Then the exit code is non-zero
+    And an error message is written to stderr
+    And no solution file is created

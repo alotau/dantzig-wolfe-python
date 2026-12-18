@@ -336,6 +336,7 @@ def solve(
     """
     n_master = len(problem.master.constraint_names)
     blocks = list(problem.blocks)
+    objective_sense = problem.metadata.get("objective_sense", "minimize")
 
     master = _MasterLP(problem)
 
@@ -438,11 +439,12 @@ def solve(
             break
 
         obj_val = master.get_objective()
+        objective_value = -obj_val if objective_sense == "maximize" else obj_val
         var_values = _reconstruct_primal(problem, master)
 
         best_result = Result(
             status=SolveStatus.OPTIMAL,
-            objective=obj_val,
+            objective=objective_value,
             variable_values=var_values,
             iterations=phase1_iters + phase2_iters,
             tolerance=tolerance,
@@ -473,7 +475,7 @@ def solve(
             if verbose_stream is not None:
                 total = phase1_iters + phase2_iters
                 print(
-                    f"DW converged  iter {total:4d} | optimal obj {obj_val:.6g}",
+                    f"DW converged  iter {total:4d} | optimal obj {objective_value:.6g}",
                     file=verbose_stream,
                 )
             return best_result  # converged
@@ -482,7 +484,7 @@ def solve(
 
         if verbose_stream is not None:
             print(
-                f"DW Phase II iter {phase2_iters:4d} | obj {obj_val:.6g}",
+                f"DW Phase II iter {phase2_iters:4d} | obj {objective_value:.6g}",
                 file=verbose_stream,
             )
 

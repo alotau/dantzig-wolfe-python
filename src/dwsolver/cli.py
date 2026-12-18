@@ -26,7 +26,7 @@ _LP_EXTENSIONS = frozenset({".lp", ".cplex"})
 
 
 def _detect_format(files: tuple[str, ...], fmt: str | None) -> str:
-    """Return ``"json"`` or ``"lp"`` based on ``--format`` or file extension.
+    """Return ``json``, ``lp``, or ``standard-lp`` for the invocation.
 
     Raises ``DWSolverInputError`` for unknown extensions or invalid argument
     combinations (e.g. single LP file without ``--format json``).
@@ -34,20 +34,14 @@ def _detect_format(files: tuple[str, ...], fmt: str | None) -> str:
     if fmt == "json":
         return "json"
     if fmt == "lp":
-        return "lp"
+        return "lp" if len(files) > 1 else "standard-lp"
 
     # Auto-detect from first file's extension.
     first_ext = Path(files[0]).suffix.lower()
     if first_ext == ".json":
         return "json"
     if first_ext in _LP_EXTENSIONS:
-        if len(files) == 1:
-            raise DWSolverInputError(
-                f"Single CPLEX LP file provided ({files[0]!r}). "
-                "LP format requires a master file and at least one subproblem file. "
-                "To load a JSON problem, use --format json."
-            )
-        return "lp"
+        return "standard-lp" if len(files) == 1 else "lp"
 
     raise DWSolverInputError(
         f"Cannot determine input format from extension {first_ext!r}. "
@@ -72,6 +66,18 @@ def _detect_format(files: tuple[str, ...], fmt: str | None) -> str:
 )
 @click.option("--workers", "-w", default=None, type=int, help="Parallel subproblem workers")
 @click.option(
+    "--max-blocks",
+    default=None,
+    type=click.IntRange(min=1),
+    help="Maximum automatically generated block count.",
+)
+@click.option(
+    "--decomposition-report",
+    is_flag=True,
+    default=False,
+    help="Write a decomposition report beside the solution output.",
+)
+@click.option(
     "--tolerance",
     "-t",
     default=DEFAULT_TOLERANCE,
@@ -92,6 +98,8 @@ def main(
     output: str | None,
     workers: int | None,
     tolerance: float,
+    max_blocks: int | None,
+    decomposition_report: bool,
     verbose: bool,
 ) -> None:
     """Solve a block-angular LP using Dantzig-Wolfe decomposition.
@@ -102,8 +110,13 @@ def main(
 
     The solution is written to <first-file-stem>.solution.json by default.
     """
+    conversion_result = None
     try:
         detected = _detect_format(files, fmt)
+        if decomposition_report and detected != "standard-lp":
+            raise DWSolverInputError(
+                "--decomposition-report requires a single standard LP input file"
+            )
         if detected == "json":
             if len(files) != 1:
                 raise DWSolverInputError(
@@ -111,6 +124,9 @@ def main(
                     f"Received {len(files)} files: {', '.join(repr(f) for f in files)}."
                 )
             problem = Problem.from_file(files[0])
+        elif detected == "standard-lp":
+            conversion_result = Problem.from_standard_lp(files[0], max_blocks=max_blocks)
+            problem = conversion_result.problem
         else:
             problem = Problem.from_lp(files[0], list(files[1:]))
     except DWSolverInputError as exc:
@@ -128,6 +144,12 @@ def main(
     out_path = str(first.parent / f"{first.stem}.solution.json") if output is None else output
     try:
         Path(out_path).write_text(json.dumps(result.model_dump(), indent=2), encoding="utf-8")
-    except OSError as exc:
+        if decomposition_report and conversion_result is not None:
+            report_path = Path(out_path).with_name(f"{Path(files[0]).stem}.decomposition.json")
+            report_payload = conversion_result.report.model_dump()
+            report_payload["variable_blocks"] = conversion_result.mapping.variable_blocks
+            report_payload["constraint_locations"] = conversion_result.mapping.constraint_locations
+            report_path.write_text(json.dumps(report_payload, indent=2), encoding="utf-8")
+    except (OSError, DWSolverInputError) as exc:
         click.echo(f"Cannot write output: {exc}", err=True)
         sys.exit(1)

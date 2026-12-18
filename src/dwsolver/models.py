@@ -9,7 +9,7 @@ from __future__ import annotations
 import enum
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
@@ -18,6 +18,10 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, mo
 # ---------------------------------------------------------------------------
 
 DEFAULT_TOLERANCE: float = 1e-6
+# Conversion fidelity uses a stricter threshold than solver convergence so
+# structural transformations cannot consume the solver's entire error budget.
+CONVERSION_TOLERANCE: float = 1e-9
+CONVERSION_ZERO_TOLERANCE: float = 1e-12
 DEFAULT_WORKERS: int | None = None
 MAX_ITERATIONS: int = 1000
 
@@ -317,6 +321,60 @@ class Problem(BaseModel):
         master = parse_master(master_text)
         subs = [parse_subproblem(text, f"block_{i}") for i, text in enumerate(subproblem_texts)]
         return assemble_problem(master, subs)
+
+    @classmethod
+    def from_standard_lp(cls, path: str | Path, max_blocks: int | None = None) -> ConversionResult:
+        """Read a standard LP and return a solver-ready conversion result."""
+        from dwsolver.decomposition import convert_standard_lp
+
+        return convert_standard_lp(path, max_blocks=max_blocks)
+
+    @classmethod
+    def from_standard_lp_text(
+        cls,
+        text: str,
+        max_blocks: int | None = None,
+    ) -> ConversionResult:
+        """Convert standard LP text and return a solver-ready conversion result."""
+        from dwsolver.decomposition import convert_standard_lp_text
+
+        return convert_standard_lp_text(text, max_blocks=max_blocks)
+
+
+# ---------------------------------------------------------------------------
+# Automatic decomposition models
+# ---------------------------------------------------------------------------
+
+
+class ConversionReport(BaseModel):
+    """Public, exactly-shaped summary of one heuristic conversion."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    block_count: int
+    block_sizes: dict[str, int]
+    coupling_constraint_count: int
+    coupling_density: float
+    quality: Literal["useful", "dense", "no-benefit"]
+
+
+class ConversionMapping(BaseModel):
+    """Maps original variables and constraints into the converted problem."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    variable_blocks: dict[str, str]
+    constraint_locations: dict[str, str]
+
+
+class ConversionResult(BaseModel):
+    """A solver-ready problem plus its report and reconstruction mapping."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    problem: Problem
+    mapping: ConversionMapping
+    report: ConversionReport
 
 
 # ---------------------------------------------------------------------------

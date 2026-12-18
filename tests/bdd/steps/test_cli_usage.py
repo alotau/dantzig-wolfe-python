@@ -95,11 +95,13 @@ def _invoke(
             output_path = out_p
             i += 2
 
-        elif part in ("--workers", "-w", "--tolerance", "-t") and i + 1 < len(parts):
+        elif part in ("--workers", "-w", "--tolerance", "-t", "--max-blocks") and i + 1 < len(
+            parts
+        ):
             args += [part, parts[i + 1]]
             i += 2
 
-        elif part in ("--verbose", "-v"):
+        elif part in ("--verbose", "-v", "--decomposition-report"):
             args.append(part)
             i += 1
 
@@ -110,6 +112,7 @@ def _invoke(
             src = _FIXTURES_DIR / part
             if src.exists():
                 dst = tmp_path / part
+                dst.parent.mkdir(parents=True, exist_ok=True)
                 if not dst.exists():
                     shutil.copy(str(src), str(dst))
                 problem_path = dst
@@ -155,6 +158,11 @@ def given_command_available() -> None:
 # ---------------------------------------------------------------------------
 # Given — problem file setup
 # ---------------------------------------------------------------------------
+
+
+@given(parsers.parse('a standard LP input file "{filename}"'))
+def given_standard_lp_file(filename: str, shared_ctx: dict[str, Any]) -> None:
+    shared_ctx["input_filename"] = filename
 
 
 @given(parsers.parse('a valid block-angular LP input file "{filename}"'))
@@ -227,6 +235,16 @@ def then_exit_nonzero(shared_ctx: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 # Then — output file assertions
 # ---------------------------------------------------------------------------
+
+
+@then(parsers.parse('a decomposition report "{filename}" is created'))
+def then_decomposition_report(filename: str, tmp_path: Path, shared_ctx: dict[str, Any]) -> None:
+    input_filename: str = shared_ctx.get("input_filename", "")
+    report_path = tmp_path / Path(input_filename).parent / filename
+    assert report_path.exists(), f"Decomposition report not found: {report_path}"
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    assert "variable_blocks" in payload
+    assert "constraint_locations" in payload
 
 
 @then(parsers.parse('a solution file "{filename}" is created'))

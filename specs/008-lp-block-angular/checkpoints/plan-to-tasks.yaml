@@ -1,0 +1,191 @@
+# Plan-to-Tasks Traceability Checkpoint
+metadata:
+  generated: "2026-12-18"
+  source_plan: "specs/008-lp-block-angular/plan.md"
+  target_tasks: "specs/008-lp-block-angular/tasks.md"
+  regenerated_reason: "Rerun after spec/plan analysis fixes; tasks.md reformatted to strict '- [ ] T### [P?] [US?] Description' checklist format with inline [Plan:X.Y] tags removed and replaced by this checkpoint plus the Requirement/Success-Criteria traceability tables in tasks.md."
+summary:
+  total_plan_items: 7
+  covered_plan_items: 7
+  missing_plan_items: 0
+  coverage_percentage: 100.0
+  total_tasks_generated: 38
+  task_id_range: "T001-T038"
+  orphan_tasks: 0
+phases:
+  - phase_id: "Phase-1"
+    phase_name: "Setup"
+    items:
+      - item_id: "1.1"
+        description: "Standard-LP parsing and test baseline"
+        tasks: [T001, T002, T003]
+  - phase_id: "Phase-2"
+    phase_name: "Foundational"
+    items:
+      - item_id: "1.1"
+        tasks: [T004, T005, T006]
+      - item_id: "2.1"
+        tasks: [T007]
+      - item_id: "3.1"
+        tasks: [T008]
+      - item_id: "4.1"
+        tasks: [T009]
+  - phase_id: "Phase-3"
+    phase_name: "User Story 1"
+    story: "US1"
+    items:
+      - item_id: "2.1"
+        tasks: [T010, T015]
+      - item_id: "3.1"
+        tasks: [T011, T016]
+      - item_id: "4.1"
+        tasks: [T013, T014, T019]
+      - item_id: "5.1"
+        tasks: [T012, T017, T018]
+      - item_id: "7.1"
+        tasks: [T019]
+  - phase_id: "Phase-4"
+    phase_name: "User Story 2"
+    story: "US2"
+    items:
+      - item_id: "2.1"
+        tasks: [T020, T021, T022, T023, T024, T025]
+  - phase_id: "Phase-5"
+    phase_name: "User Story 3"
+    story: "US3"
+    items:
+      - item_id: "4.1"
+        tasks: [T026, T027, T029]
+      - item_id: "6.1"
+        tasks: [T028, T030]
+  - phase_id: "Phase-6"
+    phase_name: "Polish"
+    items:
+      - item_id: "7.1"
+        tasks: [T031, T032, T033, T034, T035, T036, T037, T038]
+missing_plan_items: []
+orphan_tasks: []
+upstream_trace:
+  - plan_item: "1.1"
+    description: "Standard-LP parsing and decomposition data models"
+    source_requirements: [FR-001, FR-003, FR-004, FR-011]
+    tasks: [T001, T002, T003, T004, T005, T006]
+  - plan_item: "2.1"
+    description: "Deterministic block-detection heuristic"
+    source_requirements: [FR-002, FR-005, FR-006, FR-009, FR-013]
+    tasks: [T007, T010, T015, T020, T021, T022, T023, T024, T025]
+  - plan_item: "3.1"
+    description: "Problem assembly and reconstruction mapping"
+    source_requirements: [FR-002, FR-003, FR-004, FR-010, FR-012]
+    tasks: [T008, T011, T016, T028, T030, T035]
+  - plan_item: "4.1"
+    description: "Round-trip validation and diagnostics"
+    source_requirements: [FR-003, FR-009, FR-010, FR-011, FR-013]
+    tasks: [T009, T013, T014, T019, T026, T027, T029]
+  - plan_item: "5.1"
+    description: "Library API integration"
+    source_requirements: [FR-001, FR-007, FR-008, FR-010, FR-013]
+    tasks: [T012, T017, T018, T026, T029, T034]
+  - plan_item: "6.1"
+    description: "CLI and report integration"
+    source_requirements: [FR-007, FR-008, FR-011, FR-012]
+    tasks: [T028, T030, T035]
+  - plan_item: "7.1"
+    description: "Regression, benchmark, and documentation validation"
+    source_requirements: [FR-005, FR-008, FR-010, FR-012, FR-013]
+    tasks: [T019, T031, T032, T033, T034, T035, T036, T037, T038]
+requirement_traceability:
+  - req_id: FR-001
+    description: "Accept standard LP without decomposition labels"
+    tasks: [T001, T004, T006, T017, T018, T030]
+  - req_id: FR-002
+    description: "Analyze structure and create block-angular representation"
+    tasks: [T007, T008, T010, T011, T015, T016]
+  - req_id: FR-003
+    description: "Represent every constraint/variable or mark coupling elements"
+    tasks: [T001, T005, T008, T009, T011, T016, T026, T027]
+  - req_id: FR-004
+    description: "Preserve objective, directions, RHS, and bounds"
+    tasks: [T004, T008, T009, T011, T016]
+  - req_id: FR-005
+    description: "Deterministic bounded heuristic"
+    tasks: [T007, T015, T022, T025, T031, T033]
+  - req_id: FR-006
+    description: "Optional maximum block count"
+    tasks: [T020, T021, T023, T024]
+  - req_id: FR-007
+    description: "Library and CLI access plus solution mapping"
+    tasks: [T012, T017, T018, T028, T030]
+  - req_id: FR-008
+    description: "Report block and coupling statistics"
+    tasks: [T005, T012, T026, T029, T034]
+  - req_id: FR-009
+    description: "Report no useful structure"
+    tasks: [T007, T026, T029]
+  - req_id: FR-010
+    description: "Validate converted representation against original"
+    tasks: [T009, T011, T019, T027, T029, T035]
+  - req_id: FR-011
+    description: "Reject malformed/unsupported/non-reconstructable input"
+    tasks: [T001, T009, T021, T024, T027, T028]
+  - req_id: FR-012
+    description: "Preserve existing JSON/manual LP workflows"
+    tasks: [T003, T028, T030, T035]
+  - req_id: FR-013
+    description: "Heuristic without global-optimality claims"
+    tasks: [T007, T009, T017, T029, T037]
+success_criteria:
+  - criterion: "SC-001"
+    description: "90% separable detection with >=2 useful blocks"
+    tasks: [T031, T032]
+  - criterion: "SC-002"
+    description: ">=50% average coupling reduction on benchmarks"
+    tasks: [T031, T032]
+  - criterion: "SC-003"
+    description: "Objective/variable equivalence within tolerance"
+    tasks: [T012, T019]
+  - criterion: "SC-004"
+    description: "200x500 benchmark within 5s or bounded-work report"
+    tasks: [T033, T036]
+  - criterion: "SC-005"
+    description: "Reproducible repeated-run partitions and reports"
+    tasks: [T020, T023]
+  - criterion: "SC-006"
+    description: "Malformed/unsupported input yields actionable diagnostic"
+    tasks: [T027, T029]
+  - criterion: "SC-007"
+    description: "Backward-compatible existing workflows"
+    tasks: [T028, T035]
+  - criterion: "SC-008"
+    description: "Fixed five-field report usable within 10 seconds"
+    tasks: [T034]
+preserved_design_constraints:
+  - constraint: "Numerical edge coverage (infeasible/unbounded/degenerate)"
+    tasks: [T013, T014, T019]
+  - constraint: "Bounded heuristic work (8 passes, 10*nnz candidate moves)"
+    tasks: [T022, T025]
+  - constraint: "Exact five-field public report"
+    tasks: [T005, T026, T029, T034]
+  - constraint: "75% dense coupling threshold"
+    tasks: [T007, T029]
+  - constraint: "Already-decomposed / backward-compatibility preservation"
+    tasks: [T001, T003, T028, T030, T035]
+  - constraint: "Benchmark smoke follows T031 fixtures; T036 has no [P]"
+    tasks: [T031, T036]
+validation:
+  passed: true
+  checks:
+    - name: "task_count_exactly_38"
+      result: true
+    - name: "task_ids_sequential_T001_T038_no_gaps"
+      result: true
+    - name: "strict_checklist_format"
+      result: true
+    - name: "story_labels_only_in_user_story_phases"
+      result: true
+    - name: "T036_has_no_P_marker"
+      result: true
+    - name: "benchmark_smoke_T036_follows_fixtures_T031"
+      result: true
+  errors: []
+  warnings: []
