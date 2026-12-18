@@ -18,7 +18,7 @@ dev = [
     "pytest",
     "pytest-bdd",
     "pytest-cov",
-    "ruff",
+    "ruff==0.15.5",
     "mypy",
     "highspy",
     "numpy>=1.24",
