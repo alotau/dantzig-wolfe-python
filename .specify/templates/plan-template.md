@@ -33,6 +33,16 @@
 
 [Gates determined based on constitution file]
 
+For parser, converter, CLI, or numerical changes, explicitly check:
+- Supported input is fully consumed; unsupported input is rejected explicitly.
+- Source-model semantics are validated against an independent representation.
+- Adversarial and equivalent syntax variants use independent reference outcomes.
+- Numerical status equivalence includes bounded, infeasible, unbounded, degenerate,
+  and globally bounded/local-unbounded cases.
+- Output paths are validated before execution and failure preserves prior artifacts.
+- Tool versions are pinned or locked consistently with CI.
+- Independent semantic review is planned before merge readiness.
+
 ## Project Structure
 
 ### Documentation (this feature)

@@ -1,0 +1,148 @@
+# Spec-to-Plan Traceability Checkpoint
+metadata:
+  generated: "2026-12-18"
+  source_spec: "specs/008-lp-block-angular/spec.md"
+  target_plan: "specs/008-lp-block-angular/plan.md"
+summary:
+  total_requirements: 13
+  covered_requirements: 13
+  missing_requirements: 0
+  coverage_percentage: 100.0
+requirements:
+  - req_id: FR-001
+    req_description: "Accept standard LP input without master/subproblem labels"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "1.1"
+          description: "Standard-LP parsing and decomposition data models"
+        - item_id: "5.1"
+          description: "Library API integration"
+        - item_id: "6.1"
+          description: "CLI integration and already-decomposed format preservation"
+  - req_id: FR-002
+    req_description: "Analyze structure and produce block-angular representation"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "2.1"
+          description: "Deterministic block-detection heuristic"
+        - item_id: "3.1"
+          description: "Problem assembly and reconstruction mapping"
+  - req_id: FR-003
+    req_description: "Represent every constraint and variable exactly or as coupling"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "1.1"
+          description: "Standard-LP parsing and decomposition data models"
+        - item_id: "3.1"
+          description: "Problem assembly and reconstruction mapping"
+        - item_id: "4.1"
+          description: "Round-trip validation"
+  - req_id: FR-004
+    req_description: "Preserve objective, directions, RHS, and bounds"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "1.1"
+          description: "Standard-LP parsing"
+        - item_id: "3.1"
+          description: "Problem assembly"
+        - item_id: "4.1"
+          description: "Round-trip validation"
+  - req_id: FR-005
+    req_description: "Provide deterministic bounded heuristic"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "2.1"
+          description: "Deterministic block-detection heuristic"
+        - item_id: "7.1"
+          description: "Regression and benchmark validation"
+  - req_id: FR-006
+    req_description: "Support optional maximum block count"
+    priority: P2
+    plan_mapping:
+      items:
+        - item_id: "2.1"
+          description: "Default and bounded block-count behavior"
+  - req_id: FR-007
+    req_description: "Expose decomposition and mapping through library and CLI"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "5.1"
+          description: "Library API integration"
+        - item_id: "6.1"
+          description: "CLI integration and already-decomposed format preservation"
+  - req_id: FR-008
+    req_description: "Report block and coupling statistics"
+    priority: P3
+    plan_mapping:
+      items:
+        - item_id: "5.1"
+          description: "Library report API"
+        - item_id: "6.1"
+          description: "CLI report output"
+        - item_id: "7.1"
+          description: "Report benchmark validation"
+  - req_id: FR-009
+    req_description: "Detect and report no-useful-structure cases"
+    priority: P3
+    plan_mapping:
+      items:
+        - item_id: "2.1"
+          description: "No-benefit classification"
+        - item_id: "4.1"
+          description: "Report and diagnostics"
+  - req_id: FR-010
+    req_description: "Validate conversion against original LP"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "3.1"
+          description: "Reconstruction mapping"
+        - item_id: "4.1"
+          description: "Round-trip validation"
+        - item_id: "7.1"
+          description: "Direct-solver regression"
+  - req_id: FR-011
+    req_description: "Reject malformed, unsupported, or non-reconstructable input"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "1.1"
+          description: "Standard-LP parsing diagnostics"
+        - item_id: "4.1"
+          description: "Round-trip rejection"
+        - item_id: "6.1"
+          description: "CLI error status"
+  - req_id: FR-012
+    req_description: "Remain backward compatible with JSON/manual CPLEX LP"
+    priority: P1
+    plan_mapping:
+      items:
+        - item_id: "3.1"
+          description: "Preserve existing assembly paths"
+        - item_id: "6.1"
+          description: "Preserve format detection"
+        - item_id: "7.1"
+          description: "Backward-compatibility tests"
+  - req_id: FR-013
+    req_description: "Use heuristic and not claim global optimality"
+    priority: P2
+    plan_mapping:
+      items:
+        - item_id: "2.1"
+          description: "Heuristic decomposition"
+        - item_id: "4.1"
+          description: "Quality classification"
+        - item_id: "5.1"
+          description: "Report language"
+missing_requirements: []
+orphan_plan_items: []
+validation:
+  passed: true
+  errors: []
+  warnings: []

@@ -21,10 +21,15 @@ from pydantic import ValidationError
 from dwsolver.lp_parser import (
     MasterLP,
     SubproblemLP,
+    _parse_coeff,
+    _parse_constraint,
+    _parse_linear_expression,
+    _split_constraint_blocks,
     assemble_problem,
     infer_linking,
     load_problem_from_lp,
     parse_master,
+    parse_standard_lp_text,
     parse_subproblem,
     resolve_block_objective,
 )
@@ -44,6 +49,113 @@ SUBPROB_3 = _FOUR_SEA_DIR / "subprob_3.cplex"
 SUBPROB_4 = _FOUR_SEA_DIR / "subprob_4.cplex"
 
 ALL_SUBPROBS = [SUBPROB_1, SUBPROB_2, SUBPROB_3, SUBPROB_4]
+
+
+_STANDARD_LP_FIXTURE = _FIXTURES_DIR / "standard_lp" / "separable.lp"
+
+
+def test_parse_standard_lp_text_red_phase() -> None:
+    """Phase 1 red test: the complete single-LP parser is not implemented yet."""
+    standard_lp = parse_standard_lp_text(_STANDARD_LP_FIXTURE.read_text(encoding="utf-8"))
+
+    assert standard_lp.variable_names == ["x1", "x2", "y1", "y2"]
+    assert len(standard_lp.constraints) == 3
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("", 1.0), ("+", 1.0), ("-", -1.0), ("2.5e1", 25.0)])
+def test_parse_coeff_branches(raw: str, expected: float) -> None:
+    assert _parse_coeff(raw) == expected
+
+
+def test_linear_expression_trailing_space_and_missing_operator_are_handled() -> None:
+    assert _parse_linear_expression("x   ", "test") == ({"x": 1.0}, 0.0)
+    with pytest.raises(DWSolverInputError, match="missing operator"):
+        _parse_linear_expression("x y", "test")
+
+
+def test_constraint_parser_rejects_internal_invalid_forms() -> None:
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        _split_constraint_blocks("x <= 1\n c: x >= 0")
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        _parse_constraint("x <= 1")
+    with pytest.raises(DWSolverInputError, match="RHS must be a constant"):
+        _parse_constraint("c: x <= y")
+    with pytest.raises(DWSolverInputError, match="no variables"):
+        _parse_constraint("c: 1 <= 2")
+
+
+def test_bound_parser_rejects_contradictions_and_supports_reverse_upper() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n 4 >= x\nEnd\n"
+    )
+    assert parsed.bounds["x"] == (0.0, 4.0)
+
+    with pytest.raises(DWSolverInputError, match="lower .* exceeds"):
+        parse_standard_lp_text(
+            "Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n x >= 3\n x <= 2\nEnd\n"
+        )
+
+
+def test_standard_lp_rejects_missing_subject_to_and_missing_variables() -> None:
+    with pytest.raises(DWSolverInputError, match="Subject To"):
+        parse_standard_lp_text("Minimize\n obj: x\nBounds\n x >= 0\nEnd\n")
+    with pytest.raises(DWSolverInputError, match="no variables"):
+        parse_standard_lp_text("Minimize\n obj: 0\nSubject To\n c: 0 = 0\nEnd\n")
+
+
+def test_literal_objective_constants_are_preserved() -> None:
+    master = parse_master("Minimize\n obj: 2 x + 7 - 1.5\nSubject To\n c: x >= 0\nEnd\n")
+    standard = parse_standard_lp_text(
+        "Minimize\n obj: x - 3\nSubject To\n c: x >= 0\nBounds\n x >= 0\nEnd\n"
+    )
+
+    assert master.obj_constant == pytest.approx(5.5)
+    assert standard.objective_constant == pytest.approx(-3.0)
+
+
+def test_unnamed_constraint_is_rejected() -> None:
+    with pytest.raises(DWSolverInputError, match="constraint name"):
+        parse_master("Minimize\n obj: x\nSubject To\n x <= 2\nEnd\n")
+
+
+@pytest.mark.parametrize("operator", ["<", ">"])
+def test_unsupported_constraint_operator_is_rejected(operator: str) -> None:
+    with pytest.raises(DWSolverInputError, match="expected exactly one"):
+        parse_master(f"Minimize\n obj: x\nSubject To\n c: x {operator} 2\nEnd\n")
+
+
+def test_unconsumed_constraint_token_is_rejected() -> None:
+    with pytest.raises(DWSolverInputError, match="unconsumed token"):
+        parse_master("Minimize\n obj: x\nSubject To\n c: x * 2 <= 4\nEnd\n")
+
+
+def test_reversed_and_fixed_constraints_are_normalized() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x\nSubject To\n lower: 2 <= x\n fixed: x = 2\nBounds\n x >= 0\nEnd\n"
+    )
+
+    assert parsed.constraint_senses == [">=", "="]
+    assert parsed.constraint_rhs == [2.0, 2.0]
+    assert parsed.constraint_coefficients == [{"x": 1.0}, {"x": 1.0}]
+
+
+def test_bounds_are_accumulated_and_fixed() -> None:
+    parsed = parse_standard_lp_text(
+        "Minimize\n obj: x + y\nSubject To\n c: x + y <= 10\nBounds\n"
+        " x >= 1\n 2 <= x\n x <= 4\n y = 2\nEnd\n"
+    )
+
+    assert parsed.bounds == {"x": (2.0, 4.0), "y": (2.0, 2.0)}
+
+
+@pytest.mark.parametrize("domain", ["Binaries", "Bin"])
+def test_binary_domain_headers_are_recognized(domain: str) -> None:
+    parsed = parse_standard_lp_text(
+        f"Minimize\n obj: x\nSubject To\n c: x >= 0\nBounds\n x >= 0\n{domain}\n x\nEnd\n"
+    )
+
+    assert parsed.has_integer_domains
+
 
 # ---------------------------------------------------------------------------
 # Minimal synthetic LP text for fast unit tests
@@ -452,6 +564,22 @@ class TestErrorPaths:
         sub = parse_subproblem(sub_lp, "block_0")
         with pytest.raises(DWSolverInputError, match="phantom_var"):
             assemble_problem(master, [sub])
+
+    def test_bound_validation_failure_is_wrapped_as_input_error(self) -> None:
+        master = parse_master(_SIMPLE_MASTER_LP)
+        invalid_sub = SubproblemLP(
+            block_id="block_0",
+            variable_names=["x1", "x2", "y1", "y2"],
+            bounds=[(2.0, 1.0)] * 4,
+            objective={},
+            constraints_matrix=[],
+            constraints_rhs=[],
+            constraints_senses=[],
+            constraints_names=[],
+        )
+
+        with pytest.raises(DWSolverInputError, match="schema validation"):
+            assemble_problem(master, [invalid_sub])
 
     # --- load_problem_from_lp errors ---
 

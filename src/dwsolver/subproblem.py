@@ -12,7 +12,9 @@ One Highs() instance per call; never shared across threads.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 
 from highspy import Highs, HighsModelStatus, kHighsInf
 
@@ -61,14 +63,16 @@ def solve_subproblem(
         if row_idx < n_master:
             modified_obj[col_idx] -= row_duals[row_idx] * coeff
 
-    h = Highs()
+    highs_factory = cast(Callable[[], Highs], Highs)
+    h = highs_factory()
     h.silent()
     h.setOptionValue("solver", "simplex")
 
     # Add variables with modified objective and bounds
     for j in range(n_vars):
         lb = block.bounds[j].lower
-        ub = block.bounds[j].upper if block.bounds[j].upper is not None else kHighsInf
+        upper = block.bounds[j].upper
+        ub = kHighsInf if upper is None else upper
         # addCol(cost, lb, ub, num_nz, row_indices, row_values)
         h.addCol(modified_obj[j], lb, ub, 0, [], [])
 

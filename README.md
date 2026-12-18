@@ -166,6 +166,26 @@ from subproblem bounds.
 
 ---
 
+## Automatic standard-LP decomposition
+
+A complete CPLEX LP file can be converted automatically into block-angular form:
+
+```bash
+dwsolver standard.lp --max-blocks 4 --decomposition-report
+```
+
+```python
+from dwsolver import convert_standard_lp, solve
+
+conversion = convert_standard_lp("standard.lp", max_blocks=4)
+result = solve(conversion.problem)
+print(conversion.report.model_dump())
+```
+
+The converter produces a deterministic five-field report and uses bounded heuristic work. Existing JSON and explicit master-plus-subproblem CPLEX LP workflows remain unchanged.
+
+---
+
 ## Development
 
 ```bash

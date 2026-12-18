@@ -68,12 +68,22 @@
 ### Edge Cases
 
 <!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right edge cases.
+  ACTION REQUIRED: Fill in semantic-equivalence, parser, numerical, and output-failure cases.
 -->
 
 - What happens when [boundary condition]?
 - How does system handle [error scenario]?
+- Which equivalent input spellings or declarations MUST produce the same result?
+- Which unsupported syntax MUST be rejected without silently consuming part of it?
+- Which bounded, infeasible, unbounded, degenerate, and maximization/minimization cases apply?
+- How are output-path collisions and partial writes prevented?
+
+### Independent Validation Requirements
+
+- **Reference evidence**: [independent reference optimum, status, or preserved artifact]
+- **Adversarial parser cases**: [malformed, unsupported, repeated, and equivalent syntax]
+- **Round-trip authority**: [independent source model or evidence used for equivalence]
+- **Pre-merge review scope**: [semantic boundaries requiring independent review]
 
 ## Requirements *(mandatory)*
 

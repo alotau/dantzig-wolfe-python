@@ -16,7 +16,11 @@ Load from CPLEX LP files::
 
 from __future__ import annotations
 
+from dwsolver.decomposition import convert_standard_lp, convert_standard_lp_text
 from dwsolver.models import (
+    ConversionMapping,
+    ConversionReport,
+    ConversionResult,
     DWSolverInputError,
     Problem,
     Result,
@@ -25,9 +29,14 @@ from dwsolver.models import (
 from dwsolver.solver import solve
 
 __all__ = [
+    "ConversionMapping",
+    "ConversionReport",
+    "ConversionResult",
     "DWSolverInputError",
     "Problem",
     "Result",
     "SolveStatus",
+    "convert_standard_lp",
+    "convert_standard_lp_text",
     "solve",
 ]
