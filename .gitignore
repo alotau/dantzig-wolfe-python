@@ -38,6 +38,12 @@ coverage.xml
 # dwsolver solver output artifacts
 *.solution.json
 
+# Private local external-model benchmark workspace
+.local-benchmarks/models/
+.local-benchmarks/results/
+.local-benchmarks/manifests/local*.yaml
+.local-benchmarks/manifests/local*.yml
+
 # macOS
 .DS_Store
 .AppleDouble

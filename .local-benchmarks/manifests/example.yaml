@@ -1,0 +1,10 @@
+schema_version: "1.0"
+repetitions: 3
+models:
+  - id: example-external-model
+    path: ../models/example.lp
+    options:
+      max_blocks: 8
+      workers: 4
+      max_iterations: 1000
+      timeout_seconds: 600
