@@ -1,0 +1,7 @@
+schema_version: "1.0"
+repetitions: 3
+models:
+  - id: small-model
+    path: small_model.lp
+    options:
+      max_blocks: 2

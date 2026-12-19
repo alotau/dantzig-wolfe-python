@@ -1,0 +1,28 @@
+metadata:
+  generated: "2026-12-18"
+  source_plan: "specs/009-external-model-benchmarks/plan.md"
+  target_tasks: "specs/009-external-model-benchmarks/tasks.md"
+summary:
+  total_plan_items: 6
+  covered_plan_items: 6
+  missing_plan_items: 0
+  coverage_percentage: 100.0
+  total_tasks_generated: 32
+  orphan_tasks: 0
+phases:
+  - {phase_id: "Phase-1", phase_name: "Setup", items: [{item_id: "1.1", tasks: [T001, T002, T004]}, {item_id: "2.1", tasks: [T005]}, {item_id: "3.1", tasks: [T004, T006]}, {item_id: "4.1", tasks: [T003]}, {item_id: "5.1", tasks: [T007]}]}
+  - {phase_id: "Phase-2", phase_name: "Foundational", items: [{item_id: "1.1", tasks: [T008, T009, T010]}, {item_id: "2.1", tasks: [T012, T013]}, {item_id: "3.1", tasks: [T011]}]}
+  - {phase_id: "Phase-3", phase_name: "User Story 1", items: [{item_id: "2.1", tasks: [T014]}, {item_id: "3.1", tasks: [T014, T015, T016, T017, T018]}]}
+  - {phase_id: "Phase-4", phase_name: "User Story 2", items: [{item_id: "4.1", tasks: [T019, T020, T021, T022]}, {item_id: "5.1", tasks: [T023]}]}
+  - {phase_id: "Phase-5", phase_name: "User Story 3", items: [{item_id: "5.1", tasks: [T024, T025, T026, T027, T028]}]}
+  - {phase_id: "Phase-6", phase_name: "Polish", items: [{item_id: "6.1", tasks: [T029, T030, T031, T032]}]}
+missing_plan_items: []
+orphan_tasks: []
+upstream_trace:
+  - {plan_item: "1.1", source_requirements: [FR-001, FR-002, FR-004, FR-011, FR-014, FR-015], tasks: [T001, T002, T008, T009, T010]}
+  - {plan_item: "2.1", source_requirements: [FR-003, FR-004, FR-005, FR-014], tasks: [T005, T012, T013, T014]}
+  - {plan_item: "3.1", source_requirements: [FR-002, FR-005, FR-006, FR-007, FR-011, FR-012, FR-015], tasks: [T004, T006, T011, T014, T015, T016, T017, T018, T026]}
+  - {plan_item: "4.1", source_requirements: [FR-008, FR-009, FR-010, FR-011, FR-014], tasks: [T003, T019, T020, T021, T022]}
+  - {plan_item: "5.1", source_requirements: [FR-006, FR-012, FR-013, FR-014, FR-015], tasks: [T007, T023, T024, T025, T026, T027, T028]}
+  - {plan_item: "6.1", source_requirements: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014, FR-015], tasks: [T029, T030, T031, T032]}
+validation: {passed: true, errors: [], warnings: []}
