@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from dwsolver.cli import _same_path, main
@@ -221,6 +222,117 @@ def test_benchmark_run_reports_unsupported_platform(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "unsupported platform" in result.output.lower()
+
+
+def test_benchmark_output_rejects_directory_path(tmp_path: Path) -> None:
+    from dwsolver.cli import _validate_output_path
+
+    output_dir = tmp_path / "directory"
+    output_dir.mkdir()
+    with pytest.raises(Exception, match="not a file"):
+        _validate_output_path(output_dir)
+
+
+def test_benchmark_output_writer_accepts_models_and_plain_objects(tmp_path: Path) -> None:
+    from dwsolver.cli import _write_json
+
+    class Plain:
+        def __init__(self) -> None:
+            self.status = "ok"
+
+    modeled = tmp_path / "modeled.json"
+    plain = tmp_path / "plain.json"
+    scalar = tmp_path / "scalar.json"
+    _write_json(modeled, SimpleNamespace(model_dump=lambda mode: {"status": "ok"}))
+    _write_json(plain, Plain())
+    _write_json(scalar, 7)
+
+    assert modeled.read_text() == '{\n  "status": "ok"\n}'
+    assert plain.read_text() == '{\n  "status": "ok"\n}'
+    assert scalar.read_text() == "7"
+
+
+def test_benchmark_run_rejects_missing_manifest_and_output_directory(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        main,
+        [
+            "benchmark",
+            "run",
+            "--manifest",
+            str(tmp_path / "missing.yaml"),
+            "--output",
+            str(tmp_path / "run.json"),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "manifest not found" in result.output.lower()
+
+    directory_output = tmp_path / "as-directory"
+    directory_output.mkdir()
+    with patch("dwsolver.cli.run_external_model_benchmarks", create=True):
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "run",
+                "--manifest",
+                str(tmp_path / "missing.yaml"),
+                "--output",
+                str(directory_output),
+            ],
+        )
+    assert result.exit_code == 1
+    assert "manifest not found" in result.output.lower()
+
+
+def test_benchmark_compare_requires_both_inputs_and_existing_files(tmp_path: Path) -> None:
+    runner = CliRunner()
+    missing_args = runner.invoke(main, ["benchmark", "compare"])
+    assert missing_args.exit_code == 1
+    assert "--baseline and --current" in missing_args.output
+
+    missing_files = runner.invoke(
+        main,
+        [
+            "benchmark",
+            "compare",
+            "--baseline",
+            str(tmp_path / "missing-a.json"),
+            "--current",
+            str(tmp_path / "missing-b.json"),
+        ],
+    )
+    assert missing_files.exit_code == 1
+    assert "existing files" in missing_files.output
+
+
+def test_benchmark_compare_reports_threshold_failure(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    current = tmp_path / "current.json"
+    output = tmp_path / "comparison.json"
+    baseline.write_text("{}")
+    current.write_text("{}")
+
+    with patch(
+        "dwsolver.cli.compare_benchmark_runs",
+        return_value=SimpleNamespace(passed=False, threshold_exceeded=True),
+    ):
+        result = CliRunner().invoke(
+            main,
+            [
+                "benchmark",
+                "compare",
+                "--baseline",
+                str(baseline),
+                "--current",
+                str(current),
+                "--output",
+                str(output),
+            ],
+        )
+
+    assert result.exit_code == 1
+    assert "thresholds exceeded" in result.output
 
 
 def test_benchmark_run_validates_output_paths_before_execution(tmp_path: Path) -> None:

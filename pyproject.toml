@@ -75,7 +75,7 @@ markers = [
 # ---------------------------------------------------------------------------
 [tool.coverage.run]
 source = ["dwsolver"]
-omit = ["*/benchmarks/*", "*/tests/*"]
+omit = ["*/tests/*"]
 relative_files = true
 
 [tool.coverage.report]

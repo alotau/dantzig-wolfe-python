@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -63,6 +64,32 @@ def _run(
 
 def _entries_by_id(comparison: Any) -> dict[str, Any]:
     return {entry.model_id: entry for entry in comparison.models}
+
+
+def test_comparison_loads_paths_and_accepts_threshold_model(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    current = tmp_path / "current.json"
+    baseline.write_text(_run(_model("model")).model_dump_json())
+    current.write_text(_run(_model("model")).model_dump_json())
+
+    from dwsolver.benchmarks.models import BenchmarkThresholds
+
+    comparison = compare_benchmark_runs(
+        baseline,
+        current,
+        thresholds=BenchmarkThresholds(),
+    )
+    assert comparison.passed
+
+
+def test_comparison_handles_missing_metrics() -> None:
+    baseline = _run(_model("missing-metrics"))
+    current = _run(_model("missing-metrics"))
+    baseline.models[0] = baseline.models[0].model_copy(update={"aggregates": None})
+
+    comparison = compare_benchmark_runs(baseline, current)
+    assert comparison.models[0].runtime_delta is None
+    assert comparison.models[0].peak_rss_delta is None
 
 
 def test_comparison_reports_matching_added_and_missing_models() -> None:
