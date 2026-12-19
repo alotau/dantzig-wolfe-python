@@ -429,6 +429,14 @@ class TestPlatformAndRunOutcomes:
         assert run.models == []
         assert "manifest" in (run.message or "").lower()
 
+    def test_no_manifest_skips_on_unsupported_platform(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("dwsolver.benchmarks.runner.sys.platform", "win32")
+        assert run_external_model_benchmarks(None, explicitly_requested=False).outcome == (
+            BenchmarkOutcome.SKIPPED
+        )
+
 
 class TestWorkerSupervision:
     @pytest.mark.parametrize("field", ["repetition", "max_iterations", "max_blocks"])
@@ -603,6 +611,99 @@ class TestWorkerSupervision:
 
 
 class TestRunIsolationAndFingerprints:
+    @pytest.mark.parametrize("repetitions", [0, -1])
+    def test_invalid_repetition_override_is_rejected(
+        self, manifest_path: Path, repetitions: int
+    ) -> None:
+        with pytest.raises(ValueError, match="repetitions"):
+            run_external_model_benchmarks(manifest_path, repetitions=repetitions)
+
+    def test_missing_and_malformed_models_do_not_abort_later_entries(
+        self, tmp_path: Path, model_path: Path
+    ) -> None:
+        bad_path = tmp_path / "bad.lp"
+        bad_path.write_text("not an LP")
+        manifest = tmp_path / "models.yaml"
+        manifest.write_text(
+            f"repetitions: 1\nmodels:\n  - id: missing\n    path: missing.lp\n"
+            f"  - id: malformed\n    path: {bad_path}\n"
+            f"  - id: valid\n    path: {model_path}\n"
+        )
+
+        run = run_external_model_benchmarks(manifest)
+
+        assert [model.outcome for model in run.models] == [
+            BenchmarkOutcome.INCOMPLETE,
+            BenchmarkOutcome.INCOMPLETE,
+            BenchmarkOutcome.SUCCESS,
+        ]
+        assert run.models[0].fingerprint is None
+        assert run.models[0].dimensions is None
+        assert run.models[1].dimensions is None
+
+    def test_fingerprint_error_is_isolated(
+        self, model_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dwsolver.benchmarks import runner
+
+        original = runner.fingerprint_model
+
+        def fingerprint(path: Path) -> str:
+            if path.name == "unreadable.lp":
+                raise PermissionError("unreadable")
+            return original(path)
+
+        manifest = BenchmarkManifest(
+            models=[
+                BenchmarkModel(id="bad", path=model_path.with_name("unreadable.lp")),
+                BenchmarkModel(id="good", path=model_path),
+            ],
+            repetitions=1,
+        )
+        monkeypatch.setattr(runner, "fingerprint_model", fingerprint)
+        monkeypatch.setattr(runner, "run_isolated_repetition", lambda model, repetition: _sample())
+        run = run_external_model_benchmarks(manifest)
+        assert [result.outcome for result in run.models] == [
+            BenchmarkOutcome.INCOMPLETE,
+            BenchmarkOutcome.SUCCESS,
+        ]
+        assert run.models[0].fingerprint is None
+
+    def test_effective_options_fingerprint_is_stable_and_sensitive(
+        self, model_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "dwsolver.benchmarks.runner.run_isolated_repetition",
+            lambda model, repetition: _sample(repetition),
+        )
+        model = BenchmarkModel(id="model", path=model_path)
+        changed = BenchmarkModel(id="model", path=model_path, options={"workers": 2})
+        first = run_external_model_benchmarks(BenchmarkManifest(models=[model], repetitions=1))
+        repeat = run_external_model_benchmarks(BenchmarkManifest(models=[model], repetitions=2))
+        other = run_external_model_benchmarks(BenchmarkManifest(models=[changed], repetitions=1))
+        assert len(first.models[0].options_fingerprint) == 64
+        assert first.models[0].options_fingerprint == repeat.models[0].options_fingerprint
+        assert first.models[0].options_fingerprint != other.models[0].options_fingerprint
+
+    def test_worker_parses_model_once(
+        self, model_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dwsolver.benchmarks import worker
+
+        parse = worker.parse_standard_lp_text
+        calls = 0
+
+        def count_parses(text: str) -> Any:
+            nonlocal calls
+            calls += 1
+            return parse(text)
+
+        monkeypatch.setattr(worker, "parse_standard_lp_text", count_parses)
+        result = worker.execute_worker_request(worker.WorkerRequest(model_path=str(model_path)))
+        assert result.outcome == "success"
+        assert result.dimensions == {"variables": 1, "constraints": 1, "nonzeros": 1}
+        assert calls == 1
+
     def test_worker_timing_separates_phases_but_total_includes_startup(self) -> None:
         sample = _sample(
             parse_and_decompose_seconds=0.25,

@@ -10,6 +10,7 @@ from typing import Literal
 from dwsolver.benchmarks.models import (
     BenchmarkComparison,
     BenchmarkEnvironment,
+    BenchmarkOutcome,
     BenchmarkRun,
     BenchmarkThresholds,
     ComparisonViolation,
@@ -19,6 +20,7 @@ from dwsolver.benchmarks.models import (
     PeakRssDelta,
     RuntimeDelta,
 )
+from dwsolver.benchmarks.runner import _same_path, serialize_benchmark_run_json
 
 _ENVIRONMENT_FIELDS = (
     ("operating_system", "os"),
@@ -26,6 +28,7 @@ _ENVIRONMENT_FIELDS = (
     ("python_version", "python_version"),
     ("highspy_version", "highs_version"),
     ("cpu_model", "cpu_model"),
+    ("solver_options_fingerprint", "solver_options_fingerprint"),
 )
 
 
@@ -80,9 +83,20 @@ def _entry_comparison(
             compatibility=run_compatibility,
         )
 
-    fingerprints_match = baseline.fingerprint == current.fingerprint
+    fingerprints_match = (
+        baseline.fingerprint == current.fingerprint
+        if baseline.fingerprint and current.fingerprint
+        else None
+    )
     options_match = baseline.options_fingerprint == current.options_fingerprint
-    option_mismatch = () if options_match else ("solver_options_fingerprint",)
+    option_mismatch = (
+        ("solver_options_fingerprint",)
+        if (
+            not options_match
+            and "solver_options_fingerprint" not in run_compatibility.mismatched_fields
+        )
+        else ()
+    )
     compatibility = EnvironmentCompatibility(
         compatible=run_compatibility.compatible and options_match,
         mismatched_fields=run_compatibility.mismatched_fields + option_mismatch,
@@ -124,7 +138,7 @@ def _entry_comparison(
         model_id=model_id,
         classification=classification,
         fingerprints_match=fingerprints_match,
-        input_compatible=fingerprints_match,
+        input_compatible=fingerprints_match is True,
         environment_compatible=compatibility.compatible,
         compatibility=compatibility,
         runtime_delta=runtime,
@@ -172,9 +186,14 @@ def compare_benchmark_runs(
     *,
     thresholds: BenchmarkThresholds | Mapping[str, float] | None = None,
     override_environment_compatibility: bool = False,
-    output: PathLike[str] | None = None,
+    output: str | PathLike[str] | None = None,
 ) -> BenchmarkComparison:
     """Compare benchmark runs and apply configured regression thresholds."""
+    if output is not None:
+        output_path = Path(output)
+        for input_run in (baseline, current):
+            if not isinstance(input_run, BenchmarkRun) and _same_path(output_path, Path(input_run)):
+                raise ValueError("output and input paths must use different paths")
     if not isinstance(baseline, BenchmarkRun):
         baseline = BenchmarkRun.model_validate_json(Path(baseline).read_text(encoding="utf-8"))
     if not isinstance(current, BenchmarkRun):
@@ -203,7 +222,14 @@ def compare_benchmark_runs(
     violations: list[ComparisonViolation] = []
     if strict:
         for entry in entries:
-            if entry.current is None or not entry.input_compatible:
+            if (
+                entry.baseline is None
+                or entry.current is None
+                or not entry.input_compatible
+                or (not entry.environment_compatible and not override_environment_compatibility)
+                or entry.baseline.outcome != BenchmarkOutcome.SUCCESS
+                or entry.current.outcome != BenchmarkOutcome.SUCCESS
+            ):
                 continue
             if entry.runtime_delta is not None:
                 _append_violation(
@@ -239,7 +265,7 @@ def compare_benchmark_runs(
             f"{fingerprint_changes} model fingerprint change(s) excluded from strict thresholds"
         )
 
-    return BenchmarkComparison(
+    comparison = BenchmarkComparison(
         models=entries,
         environment_compatible=run_compatibility.compatible,
         compatibility=run_compatibility,
@@ -248,3 +274,6 @@ def compare_benchmark_runs(
         violations=tuple(violations),
         warnings=tuple(warnings),
     )
+    if output is not None:
+        Path(output).write_text(serialize_benchmark_run_json(comparison), encoding="utf-8")
+    return comparison

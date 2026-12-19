@@ -33,7 +33,6 @@ from dwsolver.benchmarks.models import (
     ModelBenchmarkResult,
 )
 from dwsolver.benchmarks.worker import is_supported_platform, run_worker_process
-from dwsolver.lp_parser import parse_standard_lp_text
 
 _FINGERPRINT_CHUNK_SIZE = 1024 * 1024
 _SENSITIVE_FIELDS = frozenset(
@@ -49,6 +48,16 @@ _SENSITIVE_FIELDS = frozenset(
 _POSIX_PATH = re.compile(r"(?<![\w:/])/(?!/)[^\s,'\"}\]]+")
 _WINDOWS_PATH = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s,'\"}\]]+")
 _REDACTED_PATH = "[REDACTED_PATH]"
+
+
+def _same_path(left: Path, right: Path) -> bool:
+    try:
+        return left.samefile(right)
+    except (OSError, RuntimeError):
+        try:
+            return left.resolve() == right.resolve()
+        except (OSError, RuntimeError):
+            return left.absolute() == right.absolute()
 
 
 def fingerprint_model(path: str | os.PathLike[str]) -> str:
@@ -195,15 +204,6 @@ def _environment() -> BenchmarkEnvironment:
     )
 
 
-def _dimensions(path: Path) -> dict[str, int]:
-    parsed = parse_standard_lp_text(path.read_text(encoding="utf-8"))
-    return {
-        "variables": len(parsed.variable_names),
-        "constraints": len(parsed.constraint_names),
-        "nonzeros": sum(len(row) for row in parsed.constraint_coefficients),
-    }
-
-
 def run_external_model_benchmarks(
     manifest: BenchmarkManifest | str | os.PathLike[str] | None,
     *,
@@ -212,6 +212,12 @@ def run_external_model_benchmarks(
     explicitly_requested: bool = True,
 ) -> BenchmarkRun:
     """Run an external model manifest with per-model isolation and stable ordering."""
+    if manifest is None and not explicitly_requested:
+        return BenchmarkRun(
+            environment=_environment(),
+            outcome=BenchmarkOutcome.SKIPPED,
+            message="no external-model manifest configured",
+        )
     if not is_supported_platform():
         return BenchmarkRun(
             environment=_environment(),
@@ -219,25 +225,30 @@ def run_external_model_benchmarks(
             message=f"unsupported benchmark platform: {sys.platform}",
         )
     if manifest is None:
-        if explicitly_requested:
-            raise ValueError("an external benchmark manifest is required")
-        return BenchmarkRun(
-            environment=_environment(),
-            outcome=BenchmarkOutcome.SKIPPED,
-            message="no external-model manifest configured",
-        )
+        raise ValueError("an external benchmark manifest is required")
+
+    if repetitions is not None and repetitions < 1:
+        raise ValueError("repetitions must be at least 1")
 
     loaded = (
         load_benchmark_manifest(manifest)
         if not isinstance(manifest, BenchmarkManifest)
         else manifest
     )
-    repetition_count = repetitions or loaded.repetitions
+    repetition_count = loaded.repetitions if repetitions is None else repetitions
     results: list[ModelBenchmarkResult] = []
     for model in loaded.models:
         samples: list[BenchmarkSample] = []
         failure: str | None = None
+        fingerprint: str | None = None
+        options = model.to_worker_request(1).model_dump(
+            exclude={"model_path", "model_id", "repetition"}
+        )
+        options_fingerprint = hashlib.sha256(
+            json.dumps(options, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
         try:
+            fingerprint = fingerprint_model(model.path)
             for repetition in range(1, repetition_count + 1):
                 samples.append(run_isolated_repetition(model, repetition))
         except Exception as exc:
@@ -252,12 +263,9 @@ def run_external_model_benchmarks(
         results.append(
             ModelBenchmarkResult(
                 id=model.id,
-                fingerprint=fingerprint_model(model.path),
-                dimensions=first.dimensions
-                if first
-                else _dimensions(model.path)
-                if failure
-                else None,
+                fingerprint=fingerprint,
+                options_fingerprint=options_fingerprint,
+                dimensions=first.dimensions if first else None,
                 selected_block_count=first.selected_block_count if first else None,
                 solver_status=first.solver_status if first else None,
                 repetitions=tuple(samples),
