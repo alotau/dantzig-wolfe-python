@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-
 from pathlib import Path
 from typing import Any
 
@@ -324,12 +323,33 @@ def test_missing_fingerprints_are_not_input_compatible() -> None:
     baseline = _model("model")
     current = _model("model", total_seconds=20)
     baseline["fingerprint"] = current["fingerprint"] = None
+    baseline["outcome"] = current["outcome"] = "failed"
     comparison = compare_benchmark_runs(
         _run(baseline), _run(current), thresholds={"relative_runtime": 0.1}
     )
     assert comparison.models[0].fingerprints_match is None
     assert not comparison.models[0].input_compatible
     assert comparison.passed
+
+
+def test_comparison_output_preserves_old_artifact_when_replace_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "comparison.json"
+    output.write_text("old artifact", encoding="utf-8")
+
+    def fail_replace(source: Path, destination: Path) -> None:
+        assert source.parent == destination.parent
+        assert source != destination
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("dwsolver.benchmarks.runner.os.replace", fail_replace)
+
+    with pytest.raises(OSError, match="replace failed"):
+        compare_benchmark_runs(_run(_model("model")), _run(_model("model")), output=output)
+
+    assert output.read_text(encoding="utf-8") == "old artifact"
+    assert list(tmp_path.iterdir()) == [output]
 
 
 def test_comparison_output_is_written_and_redacted(tmp_path: Path) -> None:

@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import click
-from pydantic import BaseModel
 
 from dwsolver.benchmarks import (
     compare_benchmark_runs,
@@ -26,7 +25,7 @@ from dwsolver.benchmarks import (
     run_external_model_benchmarks,
 )
 from dwsolver.benchmarks.models import BenchmarkOutcome, BenchmarkThresholds
-from dwsolver.benchmarks.runner import _same_path, serialize_benchmark_run_json
+from dwsolver.benchmarks.runner import _same_path, write_benchmark_run_json
 from dwsolver.models import DEFAULT_TOLERANCE, DWSolverInputError, Problem
 from dwsolver.solver import solve
 
@@ -227,8 +226,8 @@ def _validate_output_path(output: Path, *inputs: Path) -> None:
         raise click.ClickException(f"output path is not a file: {output}")
 
 
-def _write_json(path: Path, model: BaseModel) -> None:
-    path.write_text(serialize_benchmark_run_json(model), encoding="utf-8")
+def _write_json(path: Path, model: object) -> None:
+    write_benchmark_run_json(path, model)
 
 
 def _benchmark_run(

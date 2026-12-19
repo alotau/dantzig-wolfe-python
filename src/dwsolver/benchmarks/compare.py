@@ -20,7 +20,7 @@ from dwsolver.benchmarks.models import (
     PeakRssDelta,
     RuntimeDelta,
 )
-from dwsolver.benchmarks.runner import _same_path, serialize_benchmark_run_json
+from dwsolver.benchmarks.runner import _same_path, write_benchmark_run_json
 
 _ENVIRONMENT_FIELDS = (
     ("operating_system", "os"),
@@ -275,5 +275,5 @@ def compare_benchmark_runs(
         warnings=tuple(warnings),
     )
     if output is not None:
-        Path(output).write_text(serialize_benchmark_run_json(comparison), encoding="utf-8")
+        write_benchmark_run_json(output, comparison)
     return comparison

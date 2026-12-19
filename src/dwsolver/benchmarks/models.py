@@ -183,7 +183,7 @@ class ModelBenchmarkResult(FrozenBenchmarkModel):
     """Benchmark evidence and outcome for a single model."""
 
     id: str = Field(validation_alias=AliasChoices("id", "model_id"))
-    fingerprint: str | None
+    fingerprint: str | None = None
     options_fingerprint: str = ""
     dimensions: dict[str, int] | None = None
     selected_block_count: int | None = Field(default=None, ge=0)
@@ -204,6 +204,14 @@ class ModelBenchmarkResult(FrozenBenchmarkModel):
         if not value:
             raise ValueError("model id must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def _require_success_fingerprint(self) -> ModelBenchmarkResult:
+        if self.outcome == BenchmarkOutcome.SUCCESS and (
+            self.fingerprint is None or not self.fingerprint.strip()
+        ):
+            raise ValueError("successful benchmark results require a nonempty fingerprint")
+        return self
 
 
 class BenchmarkRun(FrozenBenchmarkModel):

@@ -42,6 +42,7 @@ from dwsolver.benchmarks.manifest import (
     terminal_manifest_paths,
 )
 from dwsolver.benchmarks.runner import (
+    IsolatedWorkerError,
     _append_text,
     _format_value,
     run_isolated_repetition,
@@ -129,8 +130,6 @@ class TestManifestContract:
             ("models: {}", "sequence"),
             ("models:\n  - not-a-mapping", "mapping"),
             ("models:\n  - id: x\n    path: ''", "non-empty"),
-            ("models:\n  - id: x\n    path: /missing/model.lp", "existing file"),
-            ("models:\n  - id: x\n    path: missing.lp", "existing file"),
             ("models: [", "invalid benchmark manifest YAML"),
         ],
     )
@@ -141,6 +140,18 @@ class TestManifestContract:
         path.write_text(content)
         with pytest.raises(ValueError, match=expected):
             load_benchmark_manifest(path)
+
+    @pytest.mark.parametrize("model_path", ["/missing/model.lp", "missing.lp"])
+    def test_manifest_accepts_missing_model_paths(self, tmp_path: Path, model_path: str) -> None:
+        path = tmp_path / "manifest.yaml"
+        path.write_text(f"models:\n  - id: missing\n    path: {model_path}\n")
+
+        manifest = load_benchmark_manifest(path)
+
+        expected = Path(model_path)
+        if not expected.is_absolute():
+            expected = tmp_path / expected
+        assert manifest.models[0].path == expected.resolve()
 
     def test_loads_relative_paths_from_manifest_directory(self, manifest_path: Path) -> None:
         manifest = load_benchmark_manifest(manifest_path)
@@ -235,6 +246,19 @@ class TestReportContractAndPrivacy:
         assert str(model_path) not in repr(model)
         with pytest.raises(ValidationError, match="model id"):
             ModelBenchmarkResult(id="", fingerprint="x")
+
+    @pytest.mark.parametrize("fingerprint", [None, "", "   "])
+    def test_successful_result_requires_nonempty_fingerprint(self, fingerprint: str | None) -> None:
+        with pytest.raises(ValidationError, match="nonempty fingerprint"):
+            ModelBenchmarkResult(id="model", fingerprint=fingerprint)
+
+    @pytest.mark.parametrize("outcome", [BenchmarkOutcome.FAILED, BenchmarkOutcome.INCOMPLETE])
+    def test_unsuccessful_results_allow_missing_fingerprint(
+        self, outcome: BenchmarkOutcome
+    ) -> None:
+        result = ModelBenchmarkResult(id="model", outcome=outcome)
+
+        assert result.fingerprint is None
 
     @pytest.mark.parametrize(
         ("model", "expected"),
@@ -456,20 +480,43 @@ class TestWorkerSupervision:
     ) -> None:
         request = WorkerRequest(model_path=str(model_path))
         monkeypatch.setattr("dwsolver.benchmarks.worker.is_supported_platform", lambda: False)
-        assert execute_worker_request(request).failure_reason == "unsupported-platform"
+        unsupported = execute_worker_request(request)
+        assert unsupported.outcome == "incomplete"
+        assert unsupported.failure_reason == "unsupported-platform"
 
         monkeypatch.setattr("dwsolver.benchmarks.worker.is_supported_platform", lambda: True)
         monkeypatch.setattr(
-            "dwsolver.benchmarks.worker.Problem.from_standard_lp",
+            "dwsolver.benchmarks.worker.parse_standard_lp_text",
             lambda *args, **kwargs: (_ for _ in ()).throw(MemoryError("oom")),
         )
-        assert execute_worker_request(request).failure_reason == "oom"
+        oom = execute_worker_request(request)
+        assert oom.outcome == "incomplete"
+        assert oom.failure_reason == "oom"
 
         monkeypatch.setattr(
-            "dwsolver.benchmarks.worker.Problem.from_standard_lp",
+            "dwsolver.benchmarks.worker.parse_standard_lp_text",
             lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("bad model")),
         )
-        assert execute_worker_request(request).failure_reason == "nonzero-exit"
+        failed = execute_worker_request(request)
+        assert failed.outcome == "failed"
+        assert failed.failure_reason == "model parse error: bad model"
+
+    def test_worker_retains_sanitized_conversion_error(
+        self, model_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        request = WorkerRequest(model_path=str(model_path))
+        error = ValueError(f"unsupported domain in {model_path}")
+        monkeypatch.setattr(
+            "dwsolver.benchmarks.worker._convert_standard_lp",
+            lambda *args, **kwargs: (_ for _ in ()).throw(error),
+        )
+
+        result = execute_worker_request(request)
+
+        assert result.outcome == "failed"
+        assert result.failure_reason == (
+            "model conversion error: unsupported domain in [REDACTED_PATH]"
+        )
 
     def test_worker_executes_conversion_and_solve_in_process(self, model_path: Path) -> None:
         result = execute_worker_request(
@@ -545,6 +592,13 @@ class TestWorkerSupervision:
                 FakeProcess(behavior="interrupt"),
                 FakeProcess(stdout="not-json"),
                 FakeProcess(
+                    stdout=WorkerResult(
+                        repetition=1,
+                        outcome="failed",
+                        failure_reason="model parse error: unsupported model",
+                    ).model_dump_json(),
+                ),
+                FakeProcess(
                     stdout=WorkerResult(repetition=1, outcome="success").model_dump_json(),
                     returncode=0,
                 ),
@@ -558,6 +612,9 @@ class TestWorkerSupervision:
         assert run_worker_process(request, timeout_seconds=1).failure_reason == "timeout"
         assert run_worker_process(request).failure_reason == "interrupted"
         assert run_worker_process(request).failure_reason == "nonzero-exit"
+        failed = run_worker_process(request)
+        assert failed.outcome == "failed"
+        assert failed.failure_reason == "model parse error: unsupported model"
         success = run_worker_process(request)
         assert success.failure_reason is None
 
@@ -633,10 +690,11 @@ class TestRunIsolationAndFingerprints:
         run = run_external_model_benchmarks(manifest)
 
         assert [model.outcome for model in run.models] == [
-            BenchmarkOutcome.INCOMPLETE,
-            BenchmarkOutcome.INCOMPLETE,
+            BenchmarkOutcome.FAILED,
+            BenchmarkOutcome.FAILED,
             BenchmarkOutcome.SUCCESS,
         ]
+        assert run.outcome == BenchmarkOutcome.FAILED
         assert run.models[0].fingerprint is None
         assert run.models[0].dimensions is None
         assert run.models[1].dimensions is None
@@ -664,7 +722,7 @@ class TestRunIsolationAndFingerprints:
         monkeypatch.setattr(runner, "run_isolated_repetition", lambda model, repetition: _sample())
         run = run_external_model_benchmarks(manifest)
         assert [result.outcome for result in run.models] == [
-            BenchmarkOutcome.INCOMPLETE,
+            BenchmarkOutcome.FAILED,
             BenchmarkOutcome.SUCCESS,
         ]
         assert run.models[0].fingerprint is None
@@ -796,6 +854,24 @@ class TestRunIsolationAndFingerprints:
             BenchmarkOutcome.INCOMPLETE,
             BenchmarkOutcome.SUCCESS,
         ]
+
+    def test_failure_after_completed_repetition_is_incomplete(
+        self, manifest_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def fake_worker(model: BenchmarkModel, repetition: int) -> BenchmarkSample:
+            if repetition == 2:
+                raise IsolatedWorkerError(
+                    BenchmarkOutcome.FAILED, "model conversion error: unsupported model"
+                )
+            return _sample(repetition)
+
+        monkeypatch.setattr("dwsolver.benchmarks.runner.run_isolated_repetition", fake_worker)
+
+        run = run_external_model_benchmarks(manifest_path, repetitions=3)
+
+        assert run.models[0].outcome == BenchmarkOutcome.INCOMPLETE
+        assert len(run.models[0].repetitions) == 1
+        assert run.models[0].failure_reason == "model conversion error: unsupported model"
 
     def test_fail_fast_stops_after_first_model_failure(
         self,

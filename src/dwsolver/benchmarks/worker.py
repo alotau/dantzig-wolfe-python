@@ -8,6 +8,7 @@ model that fails cannot leave state behind for a later measurement.
 from __future__ import annotations
 
 import importlib
+import re
 import subprocess
 import sys
 import time
@@ -22,6 +23,9 @@ from dwsolver.models import DEFAULT_TOLERANCE, MAX_ITERATIONS
 from dwsolver.solver import solve
 
 _SUPPORTED_PLATFORMS = frozenset({"linux", "darwin"})
+_POSIX_PATH = re.compile(r"(?<![\w:/])/(?!/)[^\s,'\"}\]]+")
+_WINDOWS_PATH = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s,'\"}\]]+")
+_REDACTED_PATH = "[REDACTED_PATH]"
 
 
 class WorkerRequest(BaseModel):
@@ -66,7 +70,7 @@ class WorkerResult(BaseModel):
 
     repetition: int
     model_id: str | None = None
-    outcome: Literal["success", "incomplete"]
+    outcome: Literal["success", "incomplete", "failed"]
     parse_and_decompose_seconds: float | None = None
     solve_seconds: float | None = None
     total_seconds: float | None = None
@@ -138,6 +142,24 @@ def _incomplete_result(
     )
 
 
+def _failed_result(repetition: int, reason: str, *, model_id: str | None = None) -> WorkerResult:
+    return WorkerResult(
+        repetition=repetition,
+        model_id=model_id,
+        outcome="failed",
+        failure_reason=reason,
+    )
+
+
+def _sanitize_model_error(stage: str, error: Exception, model_path: str) -> str:
+    detail = " ".join(str(error).split()) or error.__class__.__name__
+    detail = detail.replace(model_path, _REDACTED_PATH)
+    detail = detail.replace(repr(model_path), repr(_REDACTED_PATH))
+    detail = _WINDOWS_PATH.sub(_REDACTED_PATH, detail)
+    detail = _POSIX_PATH.sub(_REDACTED_PATH, detail)
+    return f"{stage} error: {detail}"[:1000]
+
+
 def execute_worker_request(request: WorkerRequest) -> WorkerResult:
     """Perform one conversion-and-solve measurement in the current process."""
     if not is_supported_platform():
@@ -146,9 +168,30 @@ def execute_worker_request(request: WorkerRequest) -> WorkerResult:
         )
 
     started = time.perf_counter()
+    conversion_started = started
     try:
-        conversion_started = started
-        standard = parse_standard_lp_text(Path(request.model_path).read_text(encoding="utf-8"))
+        model_text = Path(request.model_path).read_text(encoding="utf-8")
+    except MemoryError:
+        return _incomplete_result(request.repetition, "oom", model_id=request.model_id)
+    except Exception as exc:
+        return _failed_result(
+            request.repetition,
+            _sanitize_model_error("model read", exc, request.model_path),
+            model_id=request.model_id,
+        )
+
+    try:
+        standard = parse_standard_lp_text(model_text)
+    except MemoryError:
+        return _incomplete_result(request.repetition, "oom", model_id=request.model_id)
+    except Exception as exc:
+        return _failed_result(
+            request.repetition,
+            _sanitize_model_error("model parse", exc, request.model_path),
+            model_id=request.model_id,
+        )
+
+    try:
         dimensions = {
             "variables": len(standard.variable_names),
             "constraints": len(standard.constraint_names),
@@ -159,8 +202,17 @@ def execute_worker_request(request: WorkerRequest) -> WorkerResult:
             ),
         }
         conversion = _convert_standard_lp(standard, request.max_blocks)
-        conversion_finished = time.perf_counter()
+    except MemoryError:
+        return _incomplete_result(request.repetition, "oom", model_id=request.model_id)
+    except Exception as exc:
+        return _failed_result(
+            request.repetition,
+            _sanitize_model_error("model conversion", exc, request.model_path),
+            model_id=request.model_id,
+        )
+    conversion_finished = time.perf_counter()
 
+    try:
         solve_started = conversion_finished
         solver_result = solve(
             conversion.problem,
@@ -256,6 +308,8 @@ def run_worker_process(
     result = _parse_worker_result(stdout)
     reason = classify_worker_failure(process.returncode, oom=_looks_like_oom(stderr))
     if reason is not None:
+        if result is not None and result.outcome == "failed" and reason == "nonzero-exit":
+            return result
         if result is not None:
             normalized_reason = result.failure_reason if result.failure_reason == "oom" else reason
             return result.model_copy(

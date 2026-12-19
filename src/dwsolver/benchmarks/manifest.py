@@ -60,7 +60,10 @@ def _validated_model_payload(
     raw_path = Path(_path_text(payload.get("path"), field=path_label))
     relative_path = None if raw_path.is_absolute() else raw_path.as_posix()
     resolved_path = raw_path if raw_path.is_absolute() else manifest_directory / raw_path
-    resolved_path = resolved_path.resolve()
+    try:
+        resolved_path = resolved_path.resolve()
+    except (OSError, RuntimeError):
+        resolved_path = resolved_path.absolute()
     payload["path"] = resolved_path
 
     fields = _model_fields(BenchmarkModel)

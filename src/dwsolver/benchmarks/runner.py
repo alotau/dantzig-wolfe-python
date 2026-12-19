@@ -11,14 +11,14 @@ import json
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from platform import architecture, machine, processor, system
 from typing import Any
-
-from pydantic import BaseModel
 
 from dwsolver.benchmarks.manifest import load_benchmark_manifest
 from dwsolver.benchmarks.models import (
@@ -48,6 +48,14 @@ _SENSITIVE_FIELDS = frozenset(
 _POSIX_PATH = re.compile(r"(?<![\w:/])/(?!/)[^\s,'\"}\]]+")
 _WINDOWS_PATH = re.compile(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\s,'\"}\]]+")
 _REDACTED_PATH = "[REDACTED_PATH]"
+
+
+class IsolatedWorkerError(RuntimeError):
+    """A worker outcome that could not produce a benchmark sample."""
+
+    def __init__(self, outcome: BenchmarkOutcome, reason: str) -> None:
+        super().__init__(reason)
+        self.outcome = outcome
 
 
 def _same_path(left: Path, right: Path) -> bool:
@@ -89,17 +97,60 @@ def _redact_sensitive_value(value: Any) -> Any:
     return value
 
 
-def _safe_payload(run: BaseModel) -> dict[str, Any]:
-    payload = run.model_dump(mode="json")
-    redacted = _redact_sensitive_value(payload)
-    if not isinstance(redacted, dict):  # pragma: no cover - BaseModel always dumps to a mapping
-        raise TypeError("benchmark run did not serialize to an object")
-    return redacted
+def _serialization_payload(value: Any) -> Any:
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        try:
+            return model_dump(mode="json")
+        except TypeError:
+            return model_dump()
+    legacy_dump = getattr(value, "dict", None)
+    if callable(legacy_dump):
+        return legacy_dump()
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    if isinstance(value, Mapping):
+        return {str(key): _serialization_payload(item) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_serialization_payload(item) for item in value]
+    attributes = getattr(value, "__dict__", None)
+    if isinstance(attributes, Mapping):
+        return {str(key): _serialization_payload(item) for key, item in attributes.items()}
+    return value
 
 
-def serialize_benchmark_run_json(run: BaseModel) -> str:
+def _safe_payload(run: object) -> Any:
+    return _redact_sensitive_value(_serialization_payload(run))
+
+
+def serialize_benchmark_run_json(run: object) -> str:
     """Serialize a benchmark run as deterministic, privacy-safe JSON."""
     return json.dumps(_safe_payload(run), indent=2, ensure_ascii=False)
+
+
+def write_benchmark_run_json(path: str | os.PathLike[str], run: object) -> None:
+    """Atomically write a serialized benchmark artifact."""
+    destination = Path(path)
+    payload = serialize_benchmark_run_json(run)
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=destination.parent,
+            prefix=f".{destination.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(payload)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, destination)
+    except BaseException:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def _format_value(value: Any) -> str:
@@ -129,10 +180,13 @@ def _append_text(lines: list[str], key: str, value: Any, depth: int = 0) -> None
     lines.append(f"{prefix}{key}: {_format_value(value)}")
 
 
-def serialize_benchmark_run_text(run: BaseModel) -> str:
+def serialize_benchmark_run_text(run: object) -> str:
     """Serialize a benchmark run as readable, privacy-safe text."""
+    payload = _safe_payload(run)
+    if not isinstance(payload, Mapping):
+        return f"value: {_format_value(payload)}\n"
     lines: list[str] = []
-    for key, value in _safe_payload(run).items():
+    for key, value in payload.items():
         _append_text(lines, key, value)
     return "\n".join(lines) + "\n"
 
@@ -179,7 +233,14 @@ def run_isolated_repetition(model: BenchmarkModel, repetition: int) -> Benchmark
             result.solver_status,
         )
     ):
-        raise RuntimeError(result.failure_reason or "isolated worker did not complete")
+        outcome = (
+            BenchmarkOutcome.FAILED
+            if result.outcome == BenchmarkOutcome.FAILED.value
+            else BenchmarkOutcome.INCOMPLETE
+        )
+        raise IsolatedWorkerError(
+            outcome, result.failure_reason or "isolated worker did not complete"
+        )
     return BenchmarkSample(
         repetition=result.repetition,
         parse_and_decompose_seconds=result.parse_and_decompose_seconds or 0.0,
@@ -247,18 +308,27 @@ def run_external_model_benchmarks(
         options_fingerprint = hashlib.sha256(
             json.dumps(options, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
+        failure_outcome = BenchmarkOutcome.INCOMPLETE
         try:
             fingerprint = fingerprint_model(model.path)
-            for repetition in range(1, repetition_count + 1):
-                samples.append(run_isolated_repetition(model, repetition))
+            if not fingerprint.strip():
+                raise ValueError("model fingerprint is empty")
         except Exception as exc:
             failure = str(exc)
+            failure_outcome = BenchmarkOutcome.FAILED
+        else:
+            try:
+                for repetition in range(1, repetition_count + 1):
+                    samples.append(run_isolated_repetition(model, repetition))
+            except IsolatedWorkerError as exc:
+                failure = str(exc)
+                failure_outcome = exc.outcome
+            except Exception as exc:
+                failure = str(exc)
 
-        outcome = (
-            BenchmarkOutcome.SUCCESS
-            if failure is None and len(samples) == repetition_count
-            else BenchmarkOutcome.INCOMPLETE
-        )
+        outcome = BenchmarkOutcome.SUCCESS
+        if failure is not None or len(samples) != repetition_count:
+            outcome = BenchmarkOutcome.INCOMPLETE if samples else failure_outcome
         first = samples[0] if samples else None
         results.append(
             ModelBenchmarkResult(
@@ -279,6 +349,8 @@ def run_external_model_benchmarks(
             break
 
     outcome = BenchmarkOutcome.SUCCESS
-    if results and any(item.outcome != BenchmarkOutcome.SUCCESS for item in results):
+    if results and any(item.outcome == BenchmarkOutcome.FAILED for item in results):
+        outcome = BenchmarkOutcome.FAILED
+    elif results and any(item.outcome == BenchmarkOutcome.INCOMPLETE for item in results):
         outcome = BenchmarkOutcome.INCOMPLETE
     return BenchmarkRun(environment=_environment(), models=results, outcome=outcome)

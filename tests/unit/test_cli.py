@@ -279,6 +279,28 @@ def test_benchmark_output_writer_accepts_models_and_plain_objects(tmp_path: Path
     assert scalar.read_text() == "7"
 
 
+def test_benchmark_output_writer_preserves_old_artifact_when_replace_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dwsolver.cli import _write_json
+
+    output = tmp_path / "benchmark.json"
+    output.write_text("old artifact", encoding="utf-8")
+
+    def fail_replace(source: Path, destination: Path) -> None:
+        assert source.parent == destination.parent
+        assert source != destination
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("dwsolver.benchmarks.runner.os.replace", fail_replace)
+
+    with pytest.raises(OSError, match="replace failed"):
+        _write_json(output, {"status": "new"})
+
+    assert output.read_text(encoding="utf-8") == "old artifact"
+    assert list(tmp_path.iterdir()) == [output]
+
+
 def test_benchmark_run_rejects_missing_manifest_and_output_directory(tmp_path: Path) -> None:
     result = CliRunner().invoke(
         main,
